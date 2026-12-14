@@ -1,0 +1,21 @@
+name=librsvg
+version=2.26.3
+source=("https://download.gnome.org/sources/$name/2.62/$name-$version.tar.xz")
+depends=(cairo)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  sed -e "/OUTDIR/s|,| / 'librsvg-2.62.3', '--no-namespace-dir',|" \
+      -e '/output/s|Rsvg-2.0|librsvg-2.62.3|'                      \
+      -i doc/meson.build
+
+  mkdir build
+  cd build
+
+  meson setup --prefix=/usr --buildtype=release ..
+
+  ninja -j$(nproc)
+
+  DESTDIR="$PKG" ninja install
+}
