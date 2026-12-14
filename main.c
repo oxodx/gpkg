@@ -589,11 +589,12 @@ static int installed(char *name) {
 static pkg transaction[MAX_TRANSACTION];
 static char visiting[MAX_TRANSACTION][64];
 static int transactionCount = 0;
+static const char *forcePackage = NULL;
 static int visitingCount = 0;
 
 static int resolve(char *name) {
   if (!validName(name)) return -1;
-  if (installed(name)) return 0;
+  if (installed(name) && (!forcePackage || strcmp(name, forcePackage))) return 0;
   for (int i = 0; i < transactionCount; i++)
     if (!strcmp(transaction[i].name, name)) return 0;
   for (int i = 0; i < visitingCount; i++) {
@@ -626,6 +627,20 @@ static int resolve(char *name) {
 }
 
 static int install(char *name) {
+  forcePackage = NULL;
+  if (installed(name)) {
+    printf("%s is already installed.\n", name);
+    printf("Force recompilation? [y/N] ");
+    fflush(stdout);
+    char answer[32];
+    if (!fgets(answer, sizeof(answer), stdin)) return -1;
+    if (answer[0] != 121 && answer[0] != 89) {
+      puts("Nothing to do.");
+      return 0;
+    }
+    forcePackage = name;
+    cleanBuild = 1;
+  }
   transactionCount = visitingCount = 0;
   puts(":: Resolving dependencies...");
   if (resolve(name) != 0) return -1;
@@ -686,7 +701,11 @@ static int updateOne(char *name) {
     fprintf(stderr, "%s: installed version unknown\n", name);
     return -1;
   }
-  if (strverscmp(old, package.version) >= 0) return 0;
+  if (strverscmp(old, package.version) == 0) {
+    printf("%s is already up to date (%s).\n", name, old);
+    return install(name);
+  }
+  if (strverscmp(old, package.version) > 0) return 0;
   printf("\033[1;32m      Update\033[0m %s %s -> %s\n", name, old, package.version);
   transactionCount = visitingCount = 0;
   char dependencies[512];
