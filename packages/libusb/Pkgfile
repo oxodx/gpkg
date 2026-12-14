@@ -1,0 +1,14 @@
+name=libusb
+version=1.0.30
+source=("https://github.com/$name/$name/releases/download/v$version/$name-$version.tar.bz2")
+depends=(libxfce4ui)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr --disable-static
+
+  make -j$(nproc)
+
+  make DESTDIR="$PKG" install
+}
