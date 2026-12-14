@@ -484,11 +484,22 @@ static int removePackage(char *name) {
   }
   fclose(file);
 
+  int failed = 0;
   for (int i = count - 1; i >= 0; i--) {
-    remove(paths[i]);
+    if (remove(paths[i]) != 0 && errno != ENOENT) {
+      if (errno != ENOTEMPTY) {
+        perror(paths[i]);
+        failed = 1;
+      }
+    }
     free(paths[i]);
   }
-  unlink(manifestPath);
+  if (failed) return -1;
+  if (unlink(manifestPath) != 0) {
+    perror(manifestPath);
+    return -1;
+  }
+  printf("\033[1;32m     Removed\033[0m %s\n", name);
   return 0;
 }
 
@@ -500,7 +511,7 @@ static int installed(char *name) {
 
 static int install(char *name) {
   if (!validName(name)) return -1;
-  if (installed(name)) { return 0; }
+  if (installed(name)) { printf("%s is already installed\n", name); return 0; }
 
   pkg package;
   if (pkgLoad(name, &package) < 0) {
