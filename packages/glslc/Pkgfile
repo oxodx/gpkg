@@ -1,0 +1,23 @@
+name=glslc
+version=2026.3
+source="https://github.com/google/shaderc/archive/v$version/shaderc-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/shaderc-$version"
+
+  sed -i '/build-version/d' glslc/CMakeLists.txt
+  sed -i '/third_party/d' CMakeLists.txt
+  sed -i 's|SPIRV|glslang/&|' libshaderc_util/src/compiler.cc
+
+  echo "\"$version\"" > glslc/src/build-version.inc
+
+  cmake -S . -B build -G Ninja \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DSHADERC_SKIP_TESTS=ON
+
+  ninja -C build -j$(nproc) glslc/glslc
+
+  install -Dm755 build/glslc/glslc "$PKG/usr/bin/glslc"
+}

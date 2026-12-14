@@ -1,0 +1,62 @@
+name=firefox
+version=153.2.0esr
+source="https://archive.mozilla.org/pub/firefox/releases/$version/source/firefox-$version.source.tar.xz"
+depends=()
+
+build() {
+  cd "$SRC/firefox-${version%esr}"
+
+  export PATH="/opt/rustc/bin:$PATH"
+  export MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none
+  export MOZBUILD_STATE_PATH="$PWD/mozbuild"
+
+  cat > mozconfig << "EOF"
+ac_add_options --prefix=/usr
+ac_add_options --enable-application=browser
+ac_add_options --enable-official-branding
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-crashreporter
+ac_add_options --disable-updater
+ac_add_options --disable-tests
+ac_add_options --disable-necko-wifi
+
+ac_add_options --enable-rust-simd
+ac_add_options --enable-system-ffi
+ac_add_options --enable-system-pixman
+
+ac_add_options --with-system-jpeg
+ac_add_options --with-system-png
+ac_add_options --with-system-zlib
+
+ac_add_options --without-wasm-sandboxed-libraries
+
+unset MOZ_TELEMETRY_REPORTING
+
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/firefox-build-dir
+MOZ_APP_REMOTINGNAME=firefox
+EOF
+
+  ./mach build -j$(nproc)
+
+  DESTDIR="$PKG" ./mach install
+
+  install -dm755 "$PKG/usr/share/applications"
+  install -dm755 "$PKG/usr/share/pixmaps"
+
+  cat > "$PKG/usr/share/applications/firefox.desktop" << "EOF"
+[Desktop Entry]
+Name=Firefox
+Comment=Web Browser
+Exec=firefox %u
+Terminal=false
+Type=Application
+Icon=firefox
+Categories=Network;WebBrowser;
+StartupNotify=true
+StartupWMClass=firefox
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+EOF
+
+  ln -sf /usr/lib/firefox/browser/chrome/icons/default/default128.png \
+    "$PKG/usr/share/pixmaps/firefox.png"
+}
