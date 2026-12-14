@@ -4,7 +4,7 @@ source="https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2"
 depends=(libwnck libxfce4ui)
 
 build() {
-  cd "$SRC/$name-$version-stable"
+  cd "$SRC/$name-$version"
 
   ./configure --prefix=/usr 
 
