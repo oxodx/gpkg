@@ -1,0 +1,12 @@
+name=gpkg
+version=master
+source="https://github.com/oxodx/gpkg/archive/refs/heads/master.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}
+
