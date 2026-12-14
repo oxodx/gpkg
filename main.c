@@ -21,6 +21,11 @@
 #define WORK "/var/cache/gpkg/build"
 #define DB "/var/lib/gpkg"
 
+#define GREEN "\033[1;32m"
+#define RED "\033[1;31m"
+#define YELLOW "\033[1;33m"
+#define RESET "\033[0m"
+
 typedef struct {
   char name[64];
   char version[32];
@@ -41,7 +46,7 @@ static int lockDatabase(void) {
     return -1;
   }
   if (flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m another package transaction is running\n");
+    fprintf(stderr, RED "       Error" RESET " another package transaction is running\n");
     close(lockFd);
     return -1;
   }
@@ -209,7 +214,7 @@ static int run(char *dir, char *argv[], const char *logPath) {
       printf("\r\033[%dA", drawn);
 
     for (int i = 3 - count; i < 3; i++) {
-      printf("\r\033[2K\033[90m  %s %.*s\033[0m\r\n",
+      printf("\r\033[2K\033[90m  %s %.*s" RESET "\r\n",
         i == 2 ? "└" : "│",
         width > 6 ? width - 6 : 0,
         lines[i]);
@@ -218,13 +223,13 @@ static int run(char *dir, char *argv[], const char *logPath) {
     printf("\r\033[2K");
 
     if (!done) {
-      printf("\033[1;32m  %s %s\033[0m",
+      printf(GREEN "  %s %s" RESET,
         spinner[frame++ % 10], activity);
 
       int column = width - (int)strlen(timer) + 1;
 
       if (column > 16)
-        printf("\033[%dG\033[90m%s\033[0m", column, timer);
+        printf("\033[%dG\033[90m%s" RESET, column, timer);
 
       printf("\r\n");
     }
@@ -239,21 +244,18 @@ static int run(char *dir, char *argv[], const char *logPath) {
 
   int status;
 
-
-pid_t waited;
+  pid_t waited;
   do {
     waited = waitpid(pid, &status, 0);
   } while (waited < 0 && errno == EINTR);
   buildPid = 0;
   if (waited < 0 || interrupted) { return -1; }
 
-  if (logPath) printf("\033[1;32m         Log\033[0m %s\n", logPath);
+  if (logPath) printf(GREEN "         Log" RESET " %s\n", logPath);
 
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-
-/* repository helpers */
 static int validName(const char *name) {
   return name && *name && strlen(name) < 64 && name[0] != '.' &&
     strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+.-") == strlen(name) &&
@@ -296,7 +298,7 @@ static int listPackages(int local, const char *query) {
     struct stat st;
     snprintf(path, sizeof(path), "%s/%s%s", local ? DB : PORTS,
       entry->d_name, local ? "" : "/Pkgfile");
-    if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) printf(isatty(STDOUT_FILENO) ? "  \033[1;32m%s\033[0m\n" : "%s\n", entry->d_name);
+    if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) printf(isatty(STDOUT_FILENO) ? "  " GREEN "%s" RESET "\n" : "%s\n", entry->d_name);
   }
   closedir(dir);
   return 0;
@@ -381,16 +383,16 @@ static int build(pkg *package) {
       if (!*filename) return -1;
 
       if (strstr(url, "://")) {
-        printf("\033[1;32m Downloading\033[0m %s\n", filename);
+        printf(GREEN " Downloading" RESET " %s\n", filename);
         if (fetch(url, srcDir) != 0) return -1;
       } else {
         if (!strcmp(url, ".") || !strcmp(url, "..") || strchr(url, 47)) {
-          fprintf(stderr, "\033[1;31m       Error\033[0m invalid local source: %s\n", url);
+          fprintf(stderr, RED "       Error" RESET " invalid local source: %s\n", url);
           return -1;
         }
         char localPath[1024];
         snprintf(localPath, sizeof(localPath), PORTS "/%s/%s", package->name, url);
-        printf("\033[1;32m     Copying\033[0m %s\n", filename);
+        printf(GREEN "     Copying" RESET " %s\n", filename);
         char *copy[] = {"cp", "--", localPath, srcDir, NULL};
         if (run(NULL, copy, NULL) != 0) return -1;
       }
@@ -405,7 +407,7 @@ static int build(pkg *package) {
         size_t ext = strlen(extensions[i]);
         if (len >= ext && !strcmp(filename + len - ext, extensions[i])) {
           char *extract[] = {"tar", "-xf", filename, NULL};
-          printf("\033[1;32m  Extracting\033[0m %s\n", filename);
+          printf(GREEN "  Extracting" RESET " %s\n", filename);
           if (run(srcDir, extract, NULL) != 0) return -1;
           break;
         }
@@ -417,7 +419,7 @@ static int build(pkg *package) {
     fprintf(ready, "%s\n", package->version);
     fclose(ready);
   } else {
-    printf("\033[1;32m    Resuming\033[0m %s %s\n", package->name, package->version);
+    printf(GREEN "    Resuming" RESET " %s %s\n", package->name, package->version);
   }
 
   char command[512];
@@ -443,7 +445,7 @@ static int build(pkg *package) {
     package->name
   );
 
-  printf("\033[1;32m   Compiling\033[0m %s v%s\n", package->name, package->version);
+  printf(GREEN "   Compiling" RESET " %s v%s\n", package->name, package->version);
   return run(srcDir, script, logPath);
 }
 
@@ -578,7 +580,7 @@ static int removePackage(char *name) {
 
   FILE *file = fopen(manifestPath, "r");
   if (file == NULL) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m %s is not installed\n", name);
+    fprintf(stderr, RED "       Error" RESET " %s is not installed\n", name);
     return -1;
   }
 
@@ -614,7 +616,7 @@ static int removePackage(char *name) {
   char versionPath[512];
   snprintf(versionPath, sizeof(versionPath), DB "/.versions/%s", name);
   if (unlink(versionPath) != 0 && errno != ENOENT) perror(versionPath);
-  printf("\033[1;32m     Removed\033[0m %s\n", name);
+  printf(GREEN "     Removed" RESET " %s\n", name);
   return 0;
 }
 
@@ -639,14 +641,14 @@ static int resolve(char *name) {
     if (!strcmp(transaction[i].name, name)) return 0;
   for (int i = 0; i < visitingCount; i++) {
     if (!strcmp(visiting[i], name)) {
-      fprintf(stderr, "\033[1;31m       Error\033[0m circular dependency: %s\n", name);
+      fprintf(stderr, RED "       Error" RESET " circular dependency: %s\n", name);
       return -1;
     }
   }
   if (visitingCount >= MAX_TRANSACTION) return -1;
   pkg package;
   if (pkgLoad(name, &package) != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m package not found: %s\n", name);
+    fprintf(stderr, RED "       Error" RESET " package not found: %s\n", name);
     return -1;
   }
   strcpy(visiting[visitingCount++], name);
@@ -669,13 +671,13 @@ static int resolve(char *name) {
 static int install(char *name) {
   forcePackage = NULL;
   if (installed(name)) {
-    printf("\033[1;32m   Installed\033[0m %s is already installed.\n", name);
-    printf("\033[1;33m     Confirm\033[0m Force recompilation? [y/N] ");
+    printf(GREEN "   Installed" RESET " %s is already installed.\n", name);
+    printf(YELLOW "     Confirm" RESET " Force recompilation? [y/N] ");
     fflush(stdout);
     char answer[32];
     if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
     if (answer[0] != 121 && answer[0] != 89) {
-      puts("\033[1;32m        Done\033[0m Nothing to do.");
+      puts(GREEN "        Done" RESET " Nothing to do.");
       return 0;
     }
     forcePackage = name;
@@ -685,31 +687,31 @@ static int install(char *name) {
   puts("\n:: Resolving dependencies...");
   if (resolve(name) != 0) return -1;
   if (!transactionCount) {
-    puts("\033[1;32m        Done\033[0m Nothing to do.");
+    puts(GREEN "        Done" RESET " Nothing to do.");
     return 0;
   }
   printf("Packages (%d)\n", transactionCount);
   for (int i = 0; i < transactionCount; i++)
     printf("  %-24s %s\n", transaction[i].name, transaction[i].version);
-  printf("\033[1;33m     Confirm\033[0m Proceed with installation? [Y/n] ");
+  printf(YELLOW "     Confirm" RESET " Proceed with installation? [Y/n] ");
   fflush(stdout);
   char answer[32];
   if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
   if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89) {
-    puts("\033[1;33m   Cancelled\033[0m Transaction cancelled.");
+    puts(YELLOW "   Cancelled" RESET " Transaction cancelled.");
     return 0;
   }
   for (int i = 0; i < transactionCount; i++) {
     if (interrupted) return -1;
     pkg *p = &transaction[i];
-    printf("\033[1;32m[%d/%d]\033[0m %s %s\n",
+    printf(GREEN "[%d/%d]" RESET " %s %s\n",
       i + 1, transactionCount, p->name, p->version);
     if (build(p) != 0 || installFiles(p) != 0) {
-      fprintf(stderr, "\033[1;31m       Error\033[0m transaction failed at %s\n", p->name);
+      fprintf(stderr, RED "       Error" RESET " transaction failed at %s\n", p->name);
       return -1;
     }
   }
-  puts("\033[1;32m        Done\033[0m Transaction completed successfully.");
+  puts(GREEN "        Done" RESET " Transaction completed successfully.");
   return 0;
 }
 
@@ -718,16 +720,16 @@ static int infoPackage(char *name) {
   char version[32];
   if (ensureRepo() != 0) return -1;
   if (pkgLoad(name, &package) != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m %s: no such package\n", name);
+    fprintf(stderr, RED "       Error" RESET " %s: no such package\n", name);
     return -1;
   }
-  printf("\033[1;32m        Name\033[0m %s\n", package.name);
-  printf("\033[1;32m     Version\033[0m %s\n", package.version);
-  printf("\033[1;32m      Source\033[0m %s\n", package.source);
-  printf("\033[1;32m     Depends\033[0m %s\n", *package.depends ? package.depends : "none");
-  printf("\033[1;32m   Installed\033[0m %s\n", installed(name) ? "yes" : "no");
+  printf(GREEN "        Name" RESET " %s\n", package.name);
+  printf(GREEN "     Version" RESET " %s\n", package.version);
+  printf(GREEN "      Source" RESET " %s\n", package.source);
+  printf(GREEN "     Depends" RESET " %s\n", *package.depends ? package.depends : "none");
+  printf(GREEN "   Installed" RESET " %s\n", installed(name) ? "yes" : "no");
   if (installed(name)) {
-    printf("\033[1;32m       Local\033[0m %s\n", getVersion(name, version, sizeof(version)) == 0 ? version : "unknown");
+    printf(GREEN "       Local" RESET " %s\n", getVersion(name, version, sizeof(version)) == 0 ? version : "unknown");
   }
   return 0;
 }
@@ -739,12 +741,12 @@ static int updateOne(char *name, int explicit) {
   char recipe[1024];
   snprintf(recipe, sizeof(recipe), PORTS "/%s/Pkgfile", name);
   if (access(recipe, R_OK) != 0) {
-    fprintf(stderr, "\033[1;33m     Warning\033[0m %s is not in the repository\n", name);
+    fprintf(stderr, YELLOW "     Warning" RESET " %s is not in the repository\n", name);
     return explicit ? -1 : 0;
   }
   if (pkgLoad(name, &package) != 0) return -1;
   if (getVersion(name, old, sizeof(old)) != 0) {
-    fprintf(stderr, "\033[1;33m     Warning\033[0m %s has no recorded version\n", name);
+    fprintf(stderr, YELLOW "     Warning" RESET " %s has no recorded version\n", name);
     if (explicit) return install(name);
     return 0;
   }
@@ -753,7 +755,7 @@ static int updateOne(char *name, int explicit) {
     return 0;
   }
   if (strverscmp(old, package.version) > 0) return 0;
-  printf("\033[1;32m      Update\033[0m %s %s -> %s\n", name, old, package.version);
+  printf(GREEN "      Update" RESET " %s %s -> %s\n", name, old, package.version);
   transactionCount = visitingCount = 0;
   char dependencies[512];
   strcpy(dependencies, package.depends);
@@ -762,7 +764,7 @@ static int updateOne(char *name, int explicit) {
   while ((dep = strtok_r(rest, " \t", &rest)) != NULL) {
     if (resolve(dep) != 0) return -1;
   }
-  printf("\033[1;33m     Confirm\033[0m Upgrade %s from %s to %s? [Y/n] ",
+  printf(YELLOW "     Confirm" RESET " Upgrade %s from %s to %s? [Y/n] ",
     name, old, package.version);
   fflush(stdout);
   char answer[32];
@@ -774,10 +776,10 @@ static int updateOne(char *name, int explicit) {
     if (build(p) != 0 || installFiles(p) != 0) return -1;
   }
   if (build(&package) != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m upgrade build failed\n");
+    fprintf(stderr, RED "       Error" RESET " upgrade build failed\n");
     return -1;
   }
-  puts("\033[1;32m       Built\033[0m Upgrade built successfully; staged files are ready.");
+  puts(GREEN "       Built" RESET " Upgrade built successfully; staged files are ready.");
   return 0;
 }
 
@@ -799,7 +801,7 @@ static int updatePackages(char *name) {
     }
   }
   closedir(dir);
-  if (result == 0) puts("\033[1;32m        Done\033[0m Update check completed.");
+  if (result == 0) puts(GREEN "        Done" RESET " Update check completed.");
   return result;
 }
 
@@ -810,7 +812,7 @@ int main(int argc, char **argv) {
        strcmp(argv[1], "remove") == 0 ||
        strcmp(argv[1], "update") == 0) &&
       geteuid() != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m you cannot perform this operation unless you are root\n");
+    fprintf(stderr, RED "       Error" RESET " you cannot perform this operation unless you are root\n");
     return 1;
   }
 
@@ -827,13 +829,10 @@ int main(int argc, char **argv) {
   sigaction(SIGINT, &sa, NULL);
   if (argc == 3 && strcmp(argv[1], "info") == 0)
     return infoPackage(argv[2]) != 0;
-
   if ((argc == 2 || argc == 3) && strcmp(argv[1], "update") == 0)
     return updatePackages(argc == 3 ? argv[2] : NULL) != 0;
-
   if (argc == 2 && strcmp(argv[1], "search") == 0)
     return listPackages(0, NULL) != 0;
-
   if (argc == 2 && strcmp(argv[1], "sync") == 0)
     return syncRepo() != 0;
   if (argc == 2 && strcmp(argv[1], "list") == 0)
@@ -844,7 +843,6 @@ int main(int argc, char **argv) {
     return listPackages(0, argv[2]) != 0;
   if (argc >= 3 && strcmp(argv[1], "install") == 0 && ensureRepo() != 0)
     return 1;
-
   if (argc == 4 && strcmp(argv[1], "install") == 0) {
     if (strcmp(argv[2], "--clean") == 0) {
       cleanBuild = 1;
@@ -855,7 +853,6 @@ int main(int argc, char **argv) {
       return install(argv[2]) == 0 ? 0 : 1;
     }
   }
-
   if (argc == 3 && strcmp(argv[1], "install") == 0) {
     return install(argv[2]) == 0 ? 0 : 1;
   }
@@ -866,15 +863,15 @@ int main(int argc, char **argv) {
   puts("\033[1mUsage\033[0m");
   puts("  gpkg <command> [options]\n");
   puts("\033[1mCommands\033[0m");
-  puts("  \033[1;32msync                     \033[0m Synchronize package database");
-  puts("  \033[1;32mupdate [package]         \033[0m Update installed packages");
-  puts("  \033[1;32minstall [--clean] <pkg>  \033[0m Build and install a package");
-  puts("  \033[1;32mremove <package>         \033[0m Remove an installed package");
-  puts("  \033[1;32msearch [query]           \033[0m Search available packages");
-  puts("  \033[1;32mlist                     \033[0m List available packages");
-  puts("  \033[1;32minstalled                \033[0m List installed packages");
-  puts("  \033[1;32minfo <package>           \033[0m Display package information");
-  puts("  \033[1;32m--help                   \033[0m Display this help menu");
+  puts("  \033[1;32msync                     " RESET " Synchronize package database");
+  puts("  \033[1;32mupdate [package]         " RESET " Update installed packages");
+  puts("  \033[1;32minstall [--clean] <pkg>  " RESET " Build and install a package");
+  puts("  \033[1;32mremove <package>         " RESET " Remove an installed package");
+  puts("  \033[1;32msearch [query]           " RESET " Search available packages");
+  puts("  \033[1;32mlist                     " RESET " List available packages");
+  puts("  \033[1;32minstalled                " RESET " List installed packages");
+  puts("  \033[1;32minfo <package>           " RESET " Display package information");
+  puts("  \033[1;32m--help                   " RESET " Display this help menu");
   if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--help"))) return 0;
   return 1;
 }
