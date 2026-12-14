@@ -17,5 +17,5 @@ build() {
 
   ninja -j$(nproc)
 
-  DESTDIR="$PKG" ninja
+  DESTDIR="$PKG" ninja install
 }
