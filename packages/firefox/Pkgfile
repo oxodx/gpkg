@@ -59,6 +59,7 @@ EOF
   install -Dvm644 "$firefoxPath/browser/branding/$theme/content/about-logo.svg" \
       "$PKG/usr/share/icons/hicolor/scalable/apps/firefox.svg"
 
+  install -Dvm644 "$SRC/firefox-symbolic.svg" -t "$PKG/usr/share/icons/hicolor/symbolic/apps"
   install -Dvm644 "$SRC/firefox.desktop" -t "$PKG/usr/share/applications"
 
   ln -sf /usr/lib/firefox/browser/chrome/icons/default/default128.png \
