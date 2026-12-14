@@ -8,6 +8,7 @@ depends=()
 
 build() {
   cd "$SRC/firefox-${version%esr}"
+  local firefoxPath=$(pwd)
 
   export PATH="/opt/rustc/bin:$PATH"
   export MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none
@@ -46,8 +47,20 @@ EOF
   install -dm755 "$PKG/usr/share/applications"
   install -dm755 "$PKG/usr/share/pixmaps"
 
-  cp "$SRC/firefox.desktop" "$PKG/usr/share/applications/firefox.desktop"
+  local i theme=official
+  for i in 16 22 24 32 48 64 128 256; do
+    install -Dvm644 "$firefoxPath/browser/branding/$theme/default$i.png" \
+        "$PKG/usr/share/icons/hicolor/${i}x${i}/apps/firefox.png"
+  done
+  install -Dvm644 "$firefoxPath/browser/branding/$theme/content/about-logo.png" \
+      "$PKG/usr/share/icons/hicolor/192x192/apps/firefox.png"
+  install -Dvm644 "$firefoxPath/browser/branding/$theme/content/about-logo@2x.png" \
+      "$PKG/usr/share/icons/hicolor/384x384/apps/firefox.png"
+  install -Dvm644 "$firefoxPath/browser/branding/$theme/content/about-logo.svg" \
+      "$PKG/usr/share/icons/hicolor/scalable/apps/firefox.svg"
+
+  install -Dvm644 "$SRC/firefox.desktop" -t "$PKG/usr/share/applications"
 
   ln -sf /usr/lib/firefox/browser/chrome/icons/default/default128.png \
-    "$PKG/usr/share/pixmaps/firefox.png"
+      "$PKG/usr/share/pixmaps/firefox.png"
 }
