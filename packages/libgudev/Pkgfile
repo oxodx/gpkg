@@ -1,0 +1,17 @@
+name=libgudev
+version=238
+source=("https://download.gnome.org/sources/libgudev/238/libgudev-238.tar.xz")
+depends=(libxfce4ui)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build || true
+  cd build
+
+  meson setup --prefix=/usr --buildtype=release ..
+
+  ninja -j$(nproc)
+
+  DESTDIR="$PKG" ninja install
+}
