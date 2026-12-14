@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -447,6 +448,26 @@ static int installTree(char *staging, char *path, FILE *manifest) {
   return result;
 }
 
+static int saveVersion(pkg *p) {
+  char path[512];
+  if (mkdir(DB "/.versions", 0755) != 0 && errno != EEXIST) return -1;
+  snprintf(path, sizeof(path), DB "/.versions/%s", p->name);
+  FILE *file = fopen(path, "w");
+  if (!file) return -1;
+  int ok = fprintf(file, "%s\n", p->version) >= 0;
+  return fclose(file) == 0 && ok ? 0 : -1;
+}
+
+static int getVersion(const char *name, char *version, size_t size) {
+  char path[512];
+  snprintf(path, sizeof(path), DB "/.versions/%s", name);
+  FILE *file = fopen(path, "r");
+  if (!file) return -1;
+  readLine(file, version, size);
+  fclose(file);
+  return *version ? 0 : -1;
+}
+
 static int installFiles(pkg *package) {
   char pkgDir[256];
   char manifestPath[256];
@@ -460,7 +481,8 @@ static int installFiles(pkg *package) {
     return -1;
   }
   int result = installTree(pkgDir, "", manifest);
-  fclose(manifest);
+  if (fclose(manifest) != 0) result = -1;
+  if (result == 0) result = saveVersion(package);
   return result;
 }
 
@@ -539,12 +561,85 @@ static int install(char *name) {
   return result;
 }
 
+static int infoPackage(char *name) {
+  pkg package;
+  char version[32];
+  if (ensureRepo() != 0) return -1;
+  if (pkgLoad(name, &package) != 0) {
+    fprintf(stderr, "%s: no such package\n", name);
+    return -1;
+  }
+  printf("\033[1;32m        Name\033[0m %s\n", package.name);
+  printf("\033[1;32m     Version\033[0m %s\n", package.version);
+  printf("\033[1;32m      Source\033[0m %s\n", package.source);
+  printf("\033[1;32m     Depends\033[0m %s\n", *package.depends ? package.depends : "none");
+  printf("\033[1;32m   Installed\033[0m %s\n", installed(name) ? "yes" : "no");
+  if (installed(name)) {
+    printf("\033[1;32m       Local\033[0m %s\n", getVersion(name, version, sizeof(version)) == 0 ? version : "unknown");
+  }
+  return 0;
+}
+
+static int updateOne(char *name) {
+  pkg package;
+  char old[32];
+  if (!validName(name) || !installed(name)) return -1;
+  if (pkgLoad(name, &package) != 0) return -1;
+  if (getVersion(name, old, sizeof(old)) != 0) {
+    fprintf(stderr, "%s: installed version unknown\n", name);
+    return -1;
+  }
+  if (strverscmp(old, package.version) >= 0) return 0;
+  printf("\033[1;32m      Update\033[0m %s %s -> %s\n", name, old, package.version);
+  fprintf(stderr, "Upgrade pending: safe replacement not implemented\n");
+  return -1;
+}
+
+static int updatePackages(char *name) {
+  if (syncRepo() != 0) return -1;
+  if (name) return updateOne(name);
+  DIR *dir = opendir(DB);
+  if (!dir) return -1;
+  struct dirent *entry;
+  int result = 0;
+  while ((entry = readdir(dir)) != NULL) {
+    if (!validName(entry->d_name)) continue;
+    char path[512];
+    struct stat info;
+    snprintf(path, sizeof(path), DB "/%s", entry->d_name);
+    if (lstat(path, &info) == 0 && S_ISREG(info.st_mode)) {
+      if (updateOne(entry->d_name) != 0) result = -1;
+    }
+  }
+  closedir(dir);
+  return result;
+}
+
 int main(int argc, char **argv) {
+  if (argc > 1 &&
+      (strcmp(argv[1], "sync") == 0 ||
+       strcmp(argv[1], "install") == 0 ||
+       strcmp(argv[1], "remove") == 0 ||
+       strcmp(argv[1], "update") == 0) &&
+      geteuid() != 0) {
+    fprintf(stderr, "error: you cannot perform this operation unless you are root\n");
+    return 1;
+  }
+
   struct sigaction sa = {0};
   sa.sa_handler = handleInterrupt;
   sa.sa_flags = SA_RESTART;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGINT, &sa, NULL);
+  if (argc == 3 && strcmp(argv[1], "info") == 0)
+    return infoPackage(argv[2]) != 0;
+
+  if ((argc == 2 || argc == 3) && strcmp(argv[1], "update") == 0)
+    return updatePackages(argc == 3 ? argv[2] : NULL) != 0;
+
+  if (argc == 2 && strcmp(argv[1], "search") == 0)
+    return listPackages(0, NULL) != 0;
+
   if (argc == 2 && strcmp(argv[1], "sync") == 0)
     return syncRepo() != 0;
   if (argc == 2 && strcmp(argv[1], "list") == 0)
@@ -573,7 +668,7 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "remove") == 0) {
     return removePackage(argv[2]) == 0 ? 0 : 1;
   }
-  fprintf(stderr, "usage: gpkg sync | list | installed | search <query> | install [--clean] <package> | remove <package>\n");
+  fprintf(stderr, "usage: gpkg sync | list | installed | search [query] | info <package> | update [package] | install [--clean] <package> | remove <package>\n");
   return 1;
 }
 
