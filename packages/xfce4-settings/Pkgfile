@@ -1,0 +1,16 @@
+name=xfce4-settings
+version=4.20.5
+source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+depends=(exo)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr \
+      --sysconfdir=/etc \
+      --enable-sound-settings
+
+  make -j$(nproc)
+
+  make DESTDIR="$PKG" install
+}
