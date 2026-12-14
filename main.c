@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <time.h>
 #include <sys/wait.h>
@@ -30,6 +31,22 @@ typedef struct {
 static volatile sig_atomic_t buildPid = 0;
 static volatile sig_atomic_t interrupted = 0;
 static int cleanBuild = 0;
+static int lockFd = -1;
+
+static int lockDatabase(void) {
+  if (mkdir(DB, 0755) != 0 && errno != EEXIST) return -1;
+  lockFd = open(DB "/.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+  if (lockFd < 0) {
+    perror("database lock");
+    return -1;
+  }
+  if (flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
+    fprintf(stderr, "error: another package transaction is running\n");
+    close(lockFd);
+    return -1;
+  }
+  return 0;
+}
 
 static void handleInterrupt(int sig) {
   (void)sig;
@@ -242,6 +259,8 @@ static int validName(const char *name) {
 }
 
 static int syncRepo(void) {
+  puts(":: Synchronizing package database...");
+  fflush(stdout);
   char *dirs[] = {"mkdir", "-p", DB, NULL};
   if (run(NULL, dirs, NULL) != 0) return -1;
   if (access(REPO "/.git", F_OK) == 0) {
@@ -253,7 +272,12 @@ static int syncRepo(void) {
 }
 
 static int ensureRepo(void) {
-  return access(PORTS, R_OK | X_OK) == 0 ? 0 : syncRepo();
+  if (access(PORTS, R_OK | X_OK) == 0) return 0;
+  if (geteuid() != 0) {
+    fprintf(stderr, "error: package database unavailable; run gpkg sync as root\n");
+    return -1;
+  }
+  return syncRepo();
 }
 
 static int listPackages(int local, const char *query) {
@@ -263,7 +287,7 @@ static int listPackages(int local, const char *query) {
   struct dirent *entry;
   while ((entry = readdir(dir))) {
     if (!validName(entry->d_name)) continue;
-    if (query && !strstr(entry->d_name, query)) continue;
+    if (query && !strcasestr(entry->d_name, query)) continue;
     char path[1024];
     struct stat st;
     snprintf(path, sizeof(path), "%s/%s%s", local ? DB : PORTS,
@@ -326,9 +350,17 @@ static int build(pkg *package) {
   char *clean[] = {"rm", "-rf", workDir, NULL};
   char *makeDirs[] = {"mkdir", "-p", srcDir, pkgDir, NULL};
 
-  if (cleanBuild || access(marker, F_OK) != 0) {
+  char cachedVersion[32] = {0};
+  FILE *cached = fopen(marker, "r");
+  if (cached) {
+    readLine(cached, cachedVersion, sizeof(cachedVersion));
+    fclose(cached);
+  }
+  int rebuild = cleanBuild || strcmp(cachedVersion, package->version) != 0;
+
+  if (rebuild) {
     printf("\033[1;32m   Preparing\033[0m build directory\n");
-    if (cleanBuild && run(NULL, clean, NULL) != 0) return -1;
+    if (rebuild && run(NULL, clean, NULL) != 0) return -1;
     if (run(NULL, makeDirs, NULL) != 0) return -1;
     printf("\033[1;32m Downloading\033[0m source archive\n");
     if (fetch(package->source, srcDir) != 0) return -1;
@@ -342,6 +374,7 @@ static int build(pkg *package) {
 
     FILE *ready = fopen(marker, "w");
     if (!ready) return -1;
+    fprintf(ready, "%s\n", package->version);
     fclose(ready);
   } else {
     printf("\033[1;32m    Resuming\033[0m %s %s\n", package->name, package->version);
@@ -508,6 +541,11 @@ static int removePackage(char *name) {
 
   int failed = 0;
   for (int i = count - 1; i >= 0; i--) {
+    struct stat st;
+    if (lstat(paths[i], &st) == 0 && S_ISDIR(st.st_mode)) {
+      free(paths[i]);
+      continue;
+    }
     if (remove(paths[i]) != 0 && errno != ENOENT) {
       if (errno != ENOTEMPTY) {
         perror(paths[i]);
@@ -521,6 +559,9 @@ static int removePackage(char *name) {
     perror(manifestPath);
     return -1;
   }
+  char versionPath[512];
+  snprintf(versionPath, sizeof(versionPath), DB "/.versions/%s", name);
+  if (unlink(versionPath) != 0 && errno != ENOENT) perror(versionPath);
   printf("\033[1;32m     Removed\033[0m %s\n", name);
   return 0;
 }
@@ -531,34 +572,78 @@ static int installed(char *name) {
   return access(manifestPath, F_OK) == 0;
 }
 
-static int install(char *name) {
+#define MAX_TRANSACTION 1024
+
+static pkg transaction[MAX_TRANSACTION];
+static char visiting[MAX_TRANSACTION][64];
+static int transactionCount = 0;
+static int visitingCount = 0;
+
+static int resolve(char *name) {
   if (!validName(name)) return -1;
-  if (installed(name)) { printf("%s is already installed\n", name); return 0; }
-
-  pkg package;
-  if (pkgLoad(name, &package) < 0) {
-    fprintf(stderr, "%s: no such package\n", name);
-    return -1;
-  }
-
-  char *rest = package.depends;
-  char *depend;
-  while ((depend = strtok_r(rest, " ", &rest)) != NULL) {
-    if (install(depend) != 0) {
+  if (installed(name)) return 0;
+  for (int i = 0; i < transactionCount; i++)
+    if (!strcmp(transaction[i].name, name)) return 0;
+  for (int i = 0; i < visitingCount; i++) {
+    if (!strcmp(visiting[i], name)) {
+      fprintf(stderr, "error: circular dependency: %s\n", name);
       return -1;
     }
   }
-
-  printf("\033[1;32m    Building\033[0m %s %s\n", package.name, package.version);
-  if (build(&package) != 0) {
-    fprintf(stderr, "%s: build failed\n", package.name);
+  if (visitingCount >= MAX_TRANSACTION) return -1;
+  pkg package;
+  if (pkgLoad(name, &package) != 0) {
+    fprintf(stderr, "error: package not found: %s\n", name);
     return -1;
   }
+  strcpy(visiting[visitingCount++], name);
+  char dependencies[512];
+  strcpy(dependencies, package.depends);
+  char *rest = dependencies;
+  char *dep;
+  while ((dep = strtok_r(rest, " \t", &rest)) != NULL) {
+    if (resolve(dep) != 0) {
+      visitingCount--;
+      return -1;
+    }
+  }
+  visitingCount--;
+  if (transactionCount >= MAX_TRANSACTION) return -1;
+  transaction[transactionCount++] = package;
+  return 0;
+}
 
-  printf("\033[1;32m  Installing\033[0m %s %s\n", package.name, package.version);
-  int result = installFiles(&package);
-  if (result == 0) printf("\033[1;32m    Finished\033[0m %s v%s\n", package.name, package.version);
-  return result;
+static int install(char *name) {
+  transactionCount = visitingCount = 0;
+  puts(":: Resolving dependencies...");
+  if (resolve(name) != 0) return -1;
+  if (!transactionCount) {
+    puts("Nothing to do.");
+    return 0;
+  }
+  printf("\nPackages (%d)\n\n", transactionCount);
+  for (int i = 0; i < transactionCount; i++)
+    printf("  %-24s %s\n", transaction[i].name, transaction[i].version);
+  printf("\nProceed with installation? [Y/n] ");
+  fflush(stdout);
+  char answer[32];
+  if (!fgets(answer, sizeof(answer), stdin)) return -1;
+  if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89) {
+    puts("Transaction cancelled.");
+    return 0;
+  }
+  for (int i = 0; i < transactionCount; i++) {
+    if (interrupted) return -1;
+    pkg *p = &transaction[i];
+    printf("\n\033[1;32m[%d/%d]\033[0m %s %s\n",
+      i + 1, transactionCount, p->name, p->version);
+    if (build(p) != 0 || installFiles(p) != 0) {
+      fprintf(stderr, "error: transaction failed at %s\n", p->name);
+      return -1;
+    }
+  }
+  puts("\nTransaction completed successfully.");
+  return 0;
 }
 
 static int infoPackage(char *name) {
@@ -624,6 +709,12 @@ int main(int argc, char **argv) {
       geteuid() != 0) {
     fprintf(stderr, "error: you cannot perform this operation unless you are root\n");
     return 1;
+  }
+
+  if (argc > 1 && (!strcmp(argv[1], "install") ||
+      !strcmp(argv[1], "remove") || !strcmp(argv[1], "sync") ||
+      !strcmp(argv[1], "update"))) {
+    if (lockDatabase() != 0) return 1;
   }
 
   struct sigaction sa = {0};
