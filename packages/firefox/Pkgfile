@@ -1,6 +1,9 @@
 name=firefox
 version=153.2.0esr
-source="https://archive.mozilla.org/pub/firefox/releases/$version/source/firefox-$version.source.tar.xz"
+source=(
+  "https://archive.mozilla.org/pub/$name/releases/$version/source/$name-$version.source.tar.xz{,.asc}"
+  "$name.desktop"
+)
 depends=()
 
 build() {
@@ -43,19 +46,7 @@ EOF
   install -dm755 "$PKG/usr/share/applications"
   install -dm755 "$PKG/usr/share/pixmaps"
 
-  cat > "$PKG/usr/share/applications/firefox.desktop" << "EOF"
-[Desktop Entry]
-Name=Firefox
-Comment=Web Browser
-Exec=firefox %u
-Terminal=false
-Type=Application
-Icon=firefox
-Categories=Network;WebBrowser;
-StartupNotify=true
-StartupWMClass=firefox
-MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
-EOF
+  cp "$SRC/firefox.desktop" "$PKG/usr/share/applications/firefox.desktop"
 
   ln -sf /usr/lib/firefox/browser/chrome/icons/default/default128.png \
     "$PKG/usr/share/pixmaps/firefox.png"
