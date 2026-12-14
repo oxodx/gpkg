@@ -868,7 +868,7 @@ int main(int argc, char **argv) {
   puts("\033[1mCommands\033[0m");
   puts("  \033[1;32msync                     \033[0m Synchronize package database");
   puts("  \033[1;32mupdate [package]         \033[0m Update installed packages");
-  puts("  \033[1;32minstall [--clean] <pkg>   \033[0m Build and install a package");
+  puts("  \033[1;32minstall [--clean] <pkg>  \033[0m Build and install a package");
   puts("  \033[1;32mremove <package>         \033[0m Remove an installed package");
   puts("  \033[1;32msearch [query]           \033[0m Search available packages");
   puts("  \033[1;32mlist                     \033[0m List available packages");
