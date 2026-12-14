@@ -1,0 +1,14 @@
+name=cairo
+version=1.18.4
+source=("https://www.cairographics.org/releases/$name-$version.tar.xz")
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mason setup --prefix=/usr --buildtype=release ..
+
+  ninja -j$(nproc)
+
+  DESTDIR="$PKG" ninja install
+}
