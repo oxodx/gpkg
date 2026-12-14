@@ -688,10 +688,10 @@ static int install(char *name) {
     puts("\033[1;32m        Done\033[0m Nothing to do.");
     return 0;
   }
-  printf("\nPackages (%d)\n\n", transactionCount);
+  printf("Packages (%d)\n", transactionCount);
   for (int i = 0; i < transactionCount; i++)
     printf("  %-24s %s\n", transaction[i].name, transaction[i].version);
-  printf("\n\033[1;33m     Confirm\033[0m Proceed with installation? [Y/n] ");
+  printf("\033[1;33m     Confirm\033[0m Proceed with installation? [Y/n] ");
   fflush(stdout);
   char answer[32];
   if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
@@ -702,14 +702,14 @@ static int install(char *name) {
   for (int i = 0; i < transactionCount; i++) {
     if (interrupted) return -1;
     pkg *p = &transaction[i];
-    printf("\n\033[1;32m[%d/%d]\033[0m %s %s\n",
+    printf("\033[1;32m[%d/%d]\033[0m %s %s\n",
       i + 1, transactionCount, p->name, p->version);
     if (build(p) != 0 || installFiles(p) != 0) {
       fprintf(stderr, "\033[1;31m       Error\033[0m transaction failed at %s\n", p->name);
       return -1;
     }
   }
-  puts("\n\033[1;32m        Done\033[0m Transaction completed successfully.");
+  puts("\033[1;32m        Done\033[0m Transaction completed successfully.");
   return 0;
 }
 
