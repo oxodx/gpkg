@@ -1,5 +1,19 @@
+CC=gcc
+CFLAGS=-O2 -Wall -Wextra -Wpedantic
+PREFIX=/usr/local
+
+.PHONY: all clean install uninstall
+
+all: gpkg
+
 gpkg: main.c
-	cc -Og -g3 -Wall -Wextra \
-	    -fsanitize=address,undefined \
-	    -fno-omit-frame-pointer \
-			-o gpkg main.c
+	$(CC) $(CFLAGS) -o $@ $<
+
+install: gpkg
+	install -Dm755 gpkg $(DESTDIR)$(PREFIX)/bin/gpkg
+
+uninstall:
+	rm -rf $(DESTDIR)$(PREFIX)/bin/gpkg
+
+clean:
+	rm -f gpkg
