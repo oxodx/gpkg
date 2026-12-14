@@ -1,0 +1,42 @@
+name=go
+version=1.27.5
+source="https://go.dev/dl/go$version.src.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC"
+
+  bootstrap="go$version.linux-amd64.tar.gz"
+
+  curl -fL --retry 5 \
+      "https://go.dev/dl/$bootstrap" \
+       -o "$bootstrap"
+
+  echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $bootstrap" \
+      | sha256sum -c -
+
+  mkdir -p "$SRC/bootstrap"
+
+  tar -xf "$bootstrap" \
+      -C "$SRC/bootstrap" \
+      --strip-components=1
+
+  export GOROOT_BOOTSTRAP="$SRC/bootstrap"
+  export CGO_ENABLED=1
+  export GOMAXPROCS=16
+  export GOTOOLCHAIN=local
+
+  cd "$SRC/go/src"
+  bash make.bash
+
+  mkdir -p "$PKG/usr/lib/go"
+  mkdir -p "$PKG/usr/bin"
+
+  cd "$SRC/go"
+
+  cp -a bin pkg src lib misc api VERSION LICENSE go.env \
+      "$PKG/usr/lib/go/"
+
+  ln -sf /usr/lib/go/bin/go "$PKG/usr/bin/go"
+  ln -sf /usr/lib/go/bin/gofmt "$PKG/usr/bin/gofmt"
+}

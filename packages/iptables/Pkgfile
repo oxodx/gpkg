@@ -1,0 +1,15 @@
+name=iptables
+version=1.8.13
+source="https://www.netfilter.org/projects/$name/files/$name-$version.tar.xz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr \
+      --disable-nftables \
+      --enable-libipq
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}
