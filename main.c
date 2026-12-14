@@ -673,7 +673,7 @@ static int install(char *name) {
     printf("\033[1;33m     Confirm\033[0m Force recompilation? [y/N] ");
     fflush(stdout);
     char answer[32];
-    if (!fgets(answer, sizeof(answer), stdin)) return -1;
+    if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
     if (answer[0] != 121 && answer[0] != 89) {
       puts("\033[1;32m        Done\033[0m Nothing to do.");
       return 0;
@@ -694,7 +694,7 @@ static int install(char *name) {
   printf("\n\033[1;33m     Confirm\033[0m Proceed with installation? [Y/n] ");
   fflush(stdout);
   char answer[32];
-  if (!fgets(answer, sizeof(answer), stdin)) return -1;
+  if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
   if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89) {
     puts("\033[1;33m   Cancelled\033[0m Transaction cancelled.");
     return 0;
@@ -766,7 +766,7 @@ static int updateOne(char *name, int explicit) {
     name, old, package.version);
   fflush(stdout);
   char answer[32];
-  if (!fgets(answer, sizeof(answer), stdin)) return -1;
+  if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
   if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89)
     return 0;
   for (int i = 0; i < transactionCount; i++) {
@@ -822,7 +822,7 @@ int main(int argc, char **argv) {
 
   struct sigaction sa = {0};
   sa.sa_handler = handleInterrupt;
-  sa.sa_flags = SA_RESTART;
+  sa.sa_flags = 0;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGINT, &sa, NULL);
   if (argc == 3 && strcmp(argv[1], "info") == 0)
