@@ -1,0 +1,512 @@
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <signal.h>
+#include <errno.h>
+#include <poll.h>
+#include <stdint.h>
+
+#define PORTS "/usr/ports"
+#define WORK "/var/cache/gpkg/build"
+#define DB "/var/lib/gpkg"
+
+typedef struct {
+  char name[64];
+  char version[32];
+  char source[512];
+  char depends[512];
+} pkg;
+
+static volatile sig_atomic_t buildPid = 0;
+static volatile sig_atomic_t interrupted = 0;
+static int cleanBuild = 0;
+
+static void handleInterrupt(int sig) {
+  (void)sig;
+  int saved = errno;
+  if (interrupted < 2) interrupted++;
+  if (buildPid > 0) {
+    kill(-buildPid, interrupted == 1 ? SIGINT : SIGKILL);
+  }
+  errno = saved;
+}
+
+static int run(char *dir, char *argv[], const char *logPath) {
+  int fd[2];
+
+  if (pipe(fd) < 0) { return -1; }
+
+  FILE *log = fopen(logPath ? logPath : "/dev/null", "a");
+
+  if (!log) {
+    close(fd[0]);
+    close(fd[1]);
+    return -1;
+  }
+
+  pid_t pid = fork();
+
+  if (pid < 0) {
+    fclose(log);
+    close(fd[0]);
+    close(fd[1]);
+    return -1;
+  }
+
+  if (pid == 0) {
+    setpgid(0, 0);
+    signal(SIGINT, SIG_DFL);
+    signal(SIGQUIT, SIG_DFL);
+
+    close(fd[0]);
+    
+    dup2(fd[1], STDOUT_FILENO);
+    dup2(fd[1], STDERR_FILENO);
+
+    close(fd[1]);
+    fclose(log);
+
+    if (dir && chdir(dir) < 0) {
+      perror(dir);
+      _exit(127);
+    }
+
+    execvp(argv[0], argv);
+    perror(argv[0]);
+    _exit(127);
+  }
+
+  close(fd[1]);
+
+  setpgid(pid, pid);
+  buildPid = pid;
+  if (interrupted) {
+    kill(-pid, interrupted == 1 ? SIGINT : SIGKILL);
+  }
+
+  FILE *output = fdopen(fd[0], "r");
+  if (!output) {
+    close(fd[0]);
+    fclose(log);
+    waitpid(pid, NULL, 0);
+    return -1;
+  }
+
+  char lines[3][4096] = {0};
+  char buffer[4096] = {0};
+  size_t used = 0;
+  int count = 0;
+  int drawn = 0;
+  int frame = 0;
+  int interactive = logPath && isatty(STDOUT_FILENO);
+  time_t start = time(NULL);
+
+  const char *spinner[] = {
+    "⠋", "⠙", "⠹", "⠸", "⠼",
+    "⠴", "⠦", "⠧", "⠇", "⠏"
+  };
+
+  struct pollfd pfd = {
+    .fd = fd[0],
+    .events = POLLIN
+  };
+
+  int flags = fcntl(fd[0], F_GETFL);
+  if (flags >= 0)
+    fcntl(fd[0], F_SETFL, flags | O_NONBLOCK);
+
+  int done = 0;
+
+  while (!done) {
+    int ready = poll(&pfd, 1, 100);
+
+    if (ready < 0 && errno != EINTR)
+      break;
+
+    if (ready > 0) {
+      char chunk[4096];
+      ssize_t n = read(fd[0], chunk, sizeof(chunk));
+
+      if (n == 0) {
+        done = 1;
+      } else if (n > 0) {
+        fwrite(chunk, 1, n, log);
+        fflush(log);
+
+        if (!logPath)
+          fwrite(chunk, 1, n, stderr);
+
+        for (ssize_t j = 0; j < n; j++) {
+          unsigned char c = chunk[j];
+
+          if (c == '\n') {
+            buffer[used] = '\0';
+
+            memcpy(lines[0], lines[1], sizeof(lines[0]));
+            memcpy(lines[1], lines[2], sizeof(lines[1]));
+            snprintf(lines[2], sizeof(lines[2]), "%s", buffer);
+
+            if (count < 3) count++;
+            used = 0;
+          } else if (c != '\r' && used < sizeof(buffer) - 1) {
+            buffer[used++] = (c < 32 || c == 127) ? ' ' : c;
+          }
+        }
+      } else if (errno != EAGAIN && errno != EINTR) {
+        done = 1;
+      }
+    }
+
+    if (!interactive)
+      continue;
+
+    struct winsize ws = {0};
+    int width = 80;
+
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col)
+      width = ws.ws_col;
+
+    long elapsed = (long)difftime(time(NULL), start);
+
+    char timer[32];
+    snprintf(timer, sizeof(timer), "%02ld:%02ld:%02ld",
+      elapsed / 3600,
+      (elapsed / 60) % 60,
+      elapsed % 60);
+
+    printf("\033[?7l");
+
+    if (drawn)
+      printf("\r\033[%dA", drawn);
+
+    for (int i = 3 - count; i < 3; i++) {
+      printf("\r\033[2K\033[90m  %s %.*s\033[0m\r\n",
+        i == 2 ? "└" : "│",
+        width > 6 ? width - 6 : 0,
+        lines[i]);
+    }
+
+    printf("\r\033[2K");
+
+    if (!done) {
+      printf("\033[1;32m  %s Building...\033[0m",
+        spinner[frame++ % 10]);
+
+      int column = width - (int)strlen(timer) + 1;
+
+      if (column > 16)
+        printf("\033[%dG\033[90m%s\033[0m", column, timer);
+
+      printf("\r\n");
+    }
+
+    printf("\033[?7h");
+    fflush(stdout);
+
+    drawn = count + (done ? 0 : 1);
+  }
+  fclose(output);
+  fclose(log);
+
+  int status;
+
+  
+pid_t waited;
+  do {
+    waited = waitpid(pid, &status, 0);
+  } while (waited < 0 && errno == EINTR);
+  buildPid = 0;
+  if (waited < 0 || interrupted) { return -1; }
+
+  if (logPath) printf("\033[1;32m         Log\033[0m %s\n", logPath);
+
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static void readLine(FILE *file, char *buffer, int size) {
+  buffer[0] = '\0';
+  if (fgets(buffer, size, file) != NULL) {
+    buffer[strcspn(buffer, "\n")] = '\0';
+  }
+}
+
+static int pkgLoad(char *name, pkg *package) {
+  char command[1024];
+  snprintf(
+    command,
+    sizeof(command),
+    ". %s/%s/Pkgfile 2>/dev/null;"
+    "echo \"$name\";"
+    "echo \"$version\";"
+    "echo \"${source[@]}\";"
+    "echo \"${depends[@]}\"",
+    PORTS,
+    name
+  );
+
+  FILE *pipe = popen(command, "r");
+  if (pipe == NULL) { return -1; }
+  readLine(pipe, package->name, sizeof(package->name));
+  readLine(pipe, package->version, sizeof(package->version));
+  readLine(pipe, package->source, sizeof(package->source));
+  readLine(pipe, package->depends, sizeof(package->depends));
+  pclose(pipe);
+
+  return package->name[0] == '\0' ? -1 : 0;
+}
+
+static int fetch(char *url, char *dir) {
+  char *argv[] = {"curl", "-fL", "-sS", "--retry", "5", "--retry-all-errors", "--retry-delay", "2", "-C", "-", "-O", url, NULL};
+  return run(dir, argv, NULL);
+}
+
+static int build(pkg *package) {
+  char workDir[256];
+  char srcDir[512];
+  char pkgDir[512];
+  snprintf(workDir, sizeof(workDir), "%s/%s", WORK, package->name);
+  snprintf(srcDir, sizeof(srcDir), "%s/src", workDir);
+  snprintf(pkgDir, sizeof(pkgDir), "%s/pkg", workDir);
+
+  char marker[512];
+  snprintf(marker, sizeof(marker), "%s/.prepared", workDir);
+
+  char *clean[] = {"rm", "-rf", workDir, NULL};
+  char *makeDirs[] = {"mkdir", "-p", srcDir, pkgDir, NULL};
+
+  if (cleanBuild || access(marker, F_OK) != 0) {
+    printf("\033[1;32m   Preparing\033[0m build directory\n");
+    if (cleanBuild && run(NULL, clean, NULL) != 0) return -1;
+    if (run(NULL, makeDirs, NULL) != 0) return -1;
+    printf("\033[1;32m Downloading\033[0m source archive\n");
+    if (fetch(package->source, srcDir) != 0) return -1;
+
+    char *tarball = strrchr(package->source, 47);
+    if (!tarball) return -1;
+    tarball++;
+    char *extract[] = {"tar", "-xf", tarball, NULL};
+    printf("\033[1;32m  Extracting\033[0m source archive\n");
+    if (run(srcDir, extract, NULL) != 0) return -1;
+
+    FILE *ready = fopen(marker, "w");
+    if (!ready) return -1;
+    fclose(ready);
+  } else {
+    printf("\033[1;32m    Resuming\033[0m %s %s\n", package->name, package->version);
+  }
+
+  char command[512];
+  snprintf(
+    command,
+    sizeof(command),
+    "set -e; . %s/%s/Pkgfile; build",
+    PORTS,
+    package->name
+  );
+  setenv("SRC", srcDir, 1);
+  setenv("PKG", pkgDir, 1);
+  char *script[] = {"bash", "-c", command, NULL};
+
+  mkdir("/var/log/gpkg", 0755);
+
+  char logPath[512];
+
+  snprintf(
+    logPath,
+    sizeof(logPath),
+    "/var/log/gpkg/%s.log",
+    package->name
+  );
+
+  printf("\033[1;32m   Compiling\033[0m %s v%s\n", package->name, package->version);
+  return run(srcDir, script, logPath);
+}
+
+static int copyFile(char *from, char *to, mode_t mode) {
+  int input = open(from, O_RDONLY);
+  if (input < 0) { return -1; }
+  unlink(to);
+  int output = open(to, O_WRONLY | O_CREAT, mode);
+  if (output < 0) {
+    close(input);
+    return -1;
+  }
+
+  char buffer[64 * 1024];
+  ssize_t count;
+  while ((count = read(input, buffer, sizeof(buffer))) > 0) {
+    if (write(output, buffer, count) != count) {
+      count = -1;
+      break;
+    }
+  }
+  fchmod(output, mode);
+  close(input);
+  close(output);
+  return count < 0 ? -1 : 0;
+}
+
+static int copyLink(char *from, char *to) {
+  char target[1024];
+  ssize_t length = readlink(from, target, sizeof(target) - 1);
+  if (length < 0) { return -1; }
+  target[length] = '\0';
+  unlink(to);
+  return symlink(target, to);
+}
+
+static int installTree(char *staging, char *path, FILE *manifest) {
+  char dirPath[1024];
+  snprintf(dirPath, sizeof(dirPath), "%s%s", staging, path);
+  DIR *dir = opendir(dirPath);
+  if (dir == NULL) { return -1; }
+
+  int result = 0;
+  struct dirent *entry;
+  while (result == 0 && (entry = readdir(dir)) != NULL) {
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+      continue;
+    }
+
+    char dest[1024];
+    char from[2048];
+    snprintf(dest, sizeof(dest), "%s/%s", path, entry->d_name);
+    snprintf(from, sizeof(from), "%s%s", staging, dest);
+
+    struct stat info;
+    if (lstat(from, &info) < 0) {
+      result = -1;
+      break;      
+    }
+    fprintf(manifest, "%s\n", dest);
+
+    if (S_ISDIR(info.st_mode)) {
+      mkdir(dest, info.st_mode);
+      result = installTree(staging, dest, manifest);
+    } else if (S_ISLNK(info.st_mode)) {
+      result = copyLink(from, dest);
+    } else {
+      result = copyFile(from, dest, info.st_mode);
+    }
+
+    if (result < 0) { perror(dest); }
+  }
+
+  closedir(dir);
+  return result;
+}
+
+static int installFiles(pkg *package) {
+  char pkgDir[256];
+  char manifestPath[256];
+  snprintf(pkgDir, sizeof(pkgDir), "%s/%s/pkg", WORK, package->name);
+  snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, package->name);
+
+  mkdir(DB, 0755);
+  FILE *manifest = fopen(manifestPath, "w");
+  if (manifest == NULL) {
+    perror(manifestPath);
+    return -1;
+  }
+  int result = installTree(pkgDir, "", manifest);
+  fclose(manifest);
+  return result;
+}
+
+static int removePackage(char *name) {
+  char manifestPath[256];
+  snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, name);
+
+  FILE *file = fopen(manifestPath, "r");
+  if (file == NULL) {
+    fprintf(stderr, "%s: not installed\n", name);
+    return -1;
+  }
+
+  static char *paths[65536];
+  int count = 0;
+  char line[1024];
+  while (count < 65536 && fgets(line, sizeof(line), file) != NULL) {
+    line[strcspn(line, "\n")] = '\0';
+    paths[count++] = strdup(line);
+  }
+  fclose(file);
+
+  for (int i = count - 1; i >= 0; i--) {
+    remove(paths[i]);
+    free(paths[i]);
+  }
+  unlink(manifestPath);
+  return 0;
+}
+
+static int installed(char *name) {
+  char manifestPath[256];
+  snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, name);
+  return access(manifestPath, F_OK) == 0;
+}
+
+static int install(char *name) {
+  if (installed(name)) { return 0; }
+
+  pkg package;
+  if (pkgLoad(name, &package) < 0) {
+    fprintf(stderr, "%s: no such package\n", name);
+    return -1;
+  }
+
+  char *rest = package.depends;
+  char *depend;
+  while ((depend = strtok_r(rest, " ", &rest)) != NULL) {
+    if (install(depend) != 0) {
+      return -1;
+    }
+  }
+
+  printf("\033[1;32m    Building\033[0m %s %s\n", package.name, package.version);
+  if (build(&package) != 0) {
+    fprintf(stderr, "%s: build failed\n", package.name);
+    return -1;
+  }
+
+  printf("\033[1;32m  Installing\033[0m %s %s\n", package.name, package.version);
+  int result = installFiles(&package);
+  if (result == 0) printf("\033[1;32m    Finished\033[0m %s v%s\n", package.name, package.version);
+  return result;
+}
+
+int main(int argc, char **argv) {
+  struct sigaction sa = {0};
+  sa.sa_handler = handleInterrupt;
+  sa.sa_flags = SA_RESTART;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGINT, &sa, NULL);
+
+  if (argc == 4 && strcmp(argv[1], "install") == 0) {
+    if (strcmp(argv[2], "--clean") == 0) {
+      cleanBuild = 1;
+      return install(argv[3]) == 0 ? 0 : 1;
+    }
+    if (strcmp(argv[3], "--clean") == 0) {
+      cleanBuild = 1;
+      return install(argv[2]) == 0 ? 0 : 1;
+    }
+  }
+
+  if (argc == 3 && strcmp(argv[1], "install") == 0) {
+    return install(argv[2]) == 0 ? 0 : 1;
+  }
+  if (argc == 3 && strcmp(argv[1], "remove") == 0) {
+    return removePackage(argv[2]) == 0 ? 0 : 1;
+  }
+  fprintf(stderr, "usage: gpkg install [--clean] <package> | remove <package>\n");
+  return 1;
+}
+
