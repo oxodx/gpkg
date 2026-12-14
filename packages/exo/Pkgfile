@@ -1,7 +1,7 @@
 name=exo
 version=4.20.0
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
-depends=(libxfce4util)
+depends=(libxfce4util libxfce4ui)
 
 build() {
   cd "$SRC/$name-$version"
