@@ -1,5 +1,5 @@
 name=librsvg
-version=2.26.3
+version=2.62.3
 source=("https://download.gnome.org/sources/$name/2.62/$name-$version.tar.xz")
 depends=(cairo)
 
