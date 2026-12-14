@@ -322,7 +322,7 @@ static int pkgLoad(char *name, pkg *package) {
     "bash -c 'set -e; . %s/%s/Pkgfile;"
     "echo \"$name\";"
     "echo \"$version\";"
-    "printf \"%s\\t\" \"${source[@]}\"; echo;"
+    "printf \"%%s\\t\" \"${source[@]}\"; echo;"
     "echo \"${depends[@]}\"'",
     PORTS,
     name
