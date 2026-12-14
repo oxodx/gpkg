@@ -4,7 +4,7 @@ source=("https://gitlab.freedesktop.org/$name/$name/-/archive/v$version/$name-v$
 depends=(libgudev libusb)
 
 build() {
-  cd "$SRC/$name-$version"
+  cd "$SRC/$name-v$version"
 
   mkdir build || true
   cd build
