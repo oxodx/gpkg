@@ -1,0 +1,12 @@
+name=hwdata
+version=0.410
+source=("https://github.com/vcrhonek/$name/archive/v$version/$name-$version.tar.gz")
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr --disable-blacklist
+
+  make DESTDIR="$PKG" install
+}
