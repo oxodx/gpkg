@@ -377,11 +377,23 @@ static int build(pkg *package) {
 
     while ((url = strtok_r(rest, "\t", &rest)) != NULL) {
       char *filename = strrchr(url, 47);
-      if (!filename || !filename[1]) return -1;
-      filename++;
+      filename = filename ? filename + 1 : url;
+      if (!*filename) return -1;
 
-      printf("\033[1;32m Downloading\033[0m %s\n", filename);
-      if (fetch(url, srcDir) != 0) return -1;
+      if (strstr(url, "://")) {
+        printf("\033[1;32m Downloading\033[0m %s\n", filename);
+        if (fetch(url, srcDir) != 0) return -1;
+      } else {
+        if (!strcmp(url, ".") || !strcmp(url, "..") || strchr(url, 47)) {
+          fprintf(stderr, "error: invalid local source: %s\n", url);
+          return -1;
+        }
+        char localPath[1024];
+        snprintf(localPath, sizeof(localPath), PORTS "/%s/%s", package->name, url);
+        printf("\033[1;32m     Copying\033[0m %s\n", filename);
+        char *copy[] = {"cp", "--", localPath, srcDir, NULL};
+        if (run(NULL, copy, NULL) != 0) return -1;
+      }
 
       const char *extensions[] = {
         ".tar", ".tar.gz", ".tar.xz", ".tar.bz2",
