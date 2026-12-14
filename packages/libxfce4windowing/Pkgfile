@@ -1,7 +1,7 @@
 name=libxfce4windowing
 version=4.20.7
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
-depends=(libdisplay-info libwnck)
+depends=(libdisplay-info libwnck xfce4-dev-tools)
 
 build() {
   cd "$SRC/$name-$version"
