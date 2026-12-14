@@ -24,7 +24,7 @@
 typedef struct {
   char name[64];
   char version[32];
-  char source[512];
+  char source[8192];
   char depends[512];
 } pkg;
 
@@ -322,7 +322,7 @@ static int pkgLoad(char *name, pkg *package) {
     "bash -c 'set -e; . %s/%s/Pkgfile;"
     "echo \"$name\";"
     "echo \"$version\";"
-    "echo \"${source[@]}\";"
+    "printf \"%s\\t\" \"${source[@]}\"; echo;"
     "echo \"${depends[@]}\"'",
     PORTS,
     name
@@ -370,15 +370,35 @@ static int build(pkg *package) {
     printf("\033[1;32m   Preparing\033[0m build directory\n");
     if (rebuild && run(NULL, clean, NULL) != 0) return -1;
     if (run(NULL, makeDirs, NULL) != 0) return -1;
-    printf("\033[1;32m Downloading\033[0m source archive\n");
-    if (fetch(package->source, srcDir) != 0) return -1;
+    char sources[sizeof(package->source)];
+    memcpy(sources, package->source, sizeof(sources));
+    char *rest = sources;
+    char *url;
 
-    char *tarball = strrchr(package->source, 47);
-    if (!tarball) return -1;
-    tarball++;
-    char *extract[] = {"tar", "-xf", tarball, NULL};
-    printf("\033[1;32m  Extracting\033[0m source archive\n");
-    if (run(srcDir, extract, NULL) != 0) return -1;
+    while ((url = strtok_r(rest, "\t", &rest)) != NULL) {
+      char *filename = strrchr(url, 47);
+      if (!filename || !filename[1]) return -1;
+      filename++;
+
+      printf("\033[1;32m Downloading\033[0m %s\n", filename);
+      if (fetch(url, srcDir) != 0) return -1;
+
+      const char *extensions[] = {
+        ".tar", ".tar.gz", ".tar.xz", ".tar.bz2",
+        ".tar.zst", ".tgz", ".txz", ".tbz2", NULL
+      };
+
+      for (int i = 0; extensions[i]; i++) {
+        size_t len = strlen(filename);
+        size_t ext = strlen(extensions[i]);
+        if (len >= ext && !strcmp(filename + len - ext, extensions[i])) {
+          char *extract[] = {"tar", "-xf", filename, NULL};
+          printf("\033[1;32m  Extracting\033[0m %s\n", filename);
+          if (run(srcDir, extract, NULL) != 0) return -1;
+          break;
+        }
+      }
+    }
 
     FILE *ready = fopen(marker, "w");
     if (!ready) return -1;
