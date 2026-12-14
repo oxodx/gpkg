@@ -1,0 +1,14 @@
+name=garcon
+version=4.20.0
+source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+depends=(libxfce4ui)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr --sysconfdir=/etc
+
+  make -j$(nproc)
+
+  make DESTDIR="$PKG" install
+}
