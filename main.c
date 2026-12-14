@@ -682,7 +682,7 @@ static int install(char *name) {
     cleanBuild = 1;
   }
   transactionCount = visitingCount = 0;
-  puts(":: Resolving dependencies...");
+  puts("\n:: Resolving dependencies...");
   if (resolve(name) != 0) return -1;
   if (!transactionCount) {
     puts("\033[1;32m        Done\033[0m Nothing to do.");
