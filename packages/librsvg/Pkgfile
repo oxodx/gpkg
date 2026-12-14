@@ -6,6 +6,8 @@ depends=(cairo)
 build() {
   cd "$SRC/$name-$version"
 
+  export PATH="/opt/rustc/bin:$PATH"
+
   sed -e "/OUTDIR/s|,| / 'librsvg-2.62.3', '--no-namespace-dir',|" \
       -e '/output/s|Rsvg-2.0|librsvg-2.62.3|'                      \
       -i doc/meson.build
