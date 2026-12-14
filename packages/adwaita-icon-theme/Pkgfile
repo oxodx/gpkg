@@ -13,5 +13,6 @@ build() {
 
   ninja -j$(nproc)
 
+  rm -rf "$PKG/usr/share/icons/Adwaita/"
   DESTDIR="$PKG" ninja install
 }
