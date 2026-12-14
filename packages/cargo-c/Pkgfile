@@ -14,7 +14,7 @@ build() {
 
   cargo build --release
 
-  install -vm755 target/release/cargo-{capi,cbuild,cinstall,ctest} "$PKG/usr/bin/"
+  install -vm755 target/release/cargo-{capi,cbuild,cinstall,ctest} "$USR/usr/bin/"
 
   unset LIB{SSH2,SQLITE3}_SYS_USE_PKG_CONFIG
 }
