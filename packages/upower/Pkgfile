@@ -1,0 +1,21 @@
+name=upower
+version=1.91.3
+source=("https://gitlab.freedesktop.org/$name/$name/-/archive/v$version/$name-v$version.tar.bz2")
+depends=(libgudev libusb)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build || true
+  cd build
+
+  meson setup .. \
+      --prefix=/usr \
+      --buildtype=release \
+      -D gtk-doc=false \
+      -D man=false
+
+  ninja -j$(nproc)
+
+  DESTDIR="$PKG" ninja
+}
