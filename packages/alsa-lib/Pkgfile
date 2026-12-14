@@ -1,0 +1,26 @@
+name=alsa-lib
+version=1.2.16.1
+source="https://www.alsa-project.org/files/pub/lib/$name-$version.tar.bz2"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ucm_conf="alsa-ucm-conf-$version.tar.bz2"
+
+  curl -fL --retry 5 \
+    "https://www.alsa-project.org/files/pub/lib/$ucm_conf" \
+    -o "$ucm_conf"
+
+  ./configure --prefix=/usr \
+              --disable-static
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+
+  mkdir -p "$PKG/usr/share/alsa"
+
+  tar -C "$PKG/usr/share/alsa" \
+      --strip-components=1 \
+      -xf "$ucm_conf"
+}

@@ -1,0 +1,16 @@
+name=dav1d
+version=1.5.4
+source="https://code.videolan.org/videolan/$name/-/archive/$version/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build
+  cd build
+
+  meson setup --prefix=/usr --buildtype=release --wrap-mode=nofallback ..
+
+  ninja -j$(nproc)
+  DESTDIR="$PKG" ninja install
+}
