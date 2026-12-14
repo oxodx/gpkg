@@ -1,6 +1,6 @@
-CC=gcc
-CFLAGS=-O2 -Wall -Wextra -Wpedantic
-PREFIX=/usr/local
+CC ?= gcc
+CFLAGS ?= -O2 -Wall -Wextra -Wpedantic
+PREFIX ?= /usr
 
 .PHONY: all clean install uninstall
 
@@ -13,7 +13,7 @@ install: gpkg
 	install -Dm755 gpkg $(DESTDIR)$(PREFIX)/bin/gpkg
 
 uninstall:
-	rm -rf $(DESTDIR)$(PREFIX)/bin/gpkg
+	rm -f $(DESTDIR)$(PREFIX)/bin/gpkg
 
 clean:
 	rm -f gpkg
