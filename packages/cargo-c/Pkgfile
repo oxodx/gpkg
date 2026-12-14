@@ -1,0 +1,20 @@
+name=cargo-c
+version=0.10.24
+source=("https://github.com/lu-zero/$name/archive/v$version/$name-$version.tar.gz")
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  export PATH="/opt/rustc/bin:$PATH"
+  export LIBSSH2_SYS_USE_PKG_CONFIG=1
+  export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
+
+  curl -fLO https://github.com/lu-zero/$name/releases/download/v$version/Cargo.lock
+
+  cargo build --release
+
+  install -vm755 target/release/cargo-{capi,cbuild,cinstall,ctest} "$PKG/usr/bin/"
+
+  unset LIB{SSH2,SQLITE3}_SYS_USE_PKG_CONFIG
+}

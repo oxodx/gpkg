@@ -1,7 +1,7 @@
 name=librsvg
 version=2.62.3
 source=("https://download.gnome.org/sources/$name/2.62/$name-$version.tar.xz")
-depends=(cairo)
+depends=(cairo cargo-c)
 
 build() {
   cd "$SRC/$name-$version"
