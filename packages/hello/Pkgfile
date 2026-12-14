@@ -1,0 +1,11 @@
+name=hello
+version=2.12.1
+source="https://ftp.gnu.org/gnu/hello/hello-${version}.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/hello-$version"
+  ./configure --prefix=/usr
+  make -j"$(nproc)"
+  make DESTDIR="$PKG" install
+}

@@ -13,7 +13,9 @@
 #include <poll.h>
 #include <stdint.h>
 
-#define PORTS "/usr/ports"
+#define REPO "/var/lib/gpkg/repo"
+#define REPO_URL "https://github.com/oxodx/gpkg.git"
+#define PORTS REPO "/packages"
 #define WORK "/var/cache/gpkg/build"
 #define DB "/var/lib/gpkg"
 
@@ -66,7 +68,7 @@ static int run(char *dir, char *argv[], const char *logPath) {
     signal(SIGQUIT, SIG_DFL);
 
     close(fd[0]);
-    
+
     dup2(fd[1], STDOUT_FILENO);
     dup2(fd[1], STDERR_FILENO);
 
@@ -217,7 +219,7 @@ static int run(char *dir, char *argv[], const char *logPath) {
 
   int status;
 
-  
+
 pid_t waited;
   do {
     waited = waitpid(pid, &status, 0);
@@ -230,6 +232,47 @@ pid_t waited;
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+
+/* repository helpers */
+static int validName(const char *name) {
+  return name && *name && strlen(name) < 64 && name[0] != '.' &&
+    strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+.-") == strlen(name) &&
+    strcmp(name, "repo") != 0;
+}
+
+static int syncRepo(void) {
+  char *dirs[] = {"mkdir", "-p", DB, NULL};
+  if (run(NULL, dirs, NULL) != 0) return -1;
+  if (access(REPO "/.git", F_OK) == 0) {
+    char *pull[] = {"git", "-C", REPO, "pull", "--ff-only", NULL};
+    return run(NULL, pull, NULL);
+  }
+  char *clone[] = {"git", "clone", "--depth", "1", REPO_URL, REPO, NULL};
+  return run(NULL, clone, NULL);
+}
+
+static int ensureRepo(void) {
+  return access(PORTS, R_OK | X_OK) == 0 ? 0 : syncRepo();
+}
+
+static int listPackages(int local, const char *query) {
+  if (!local && ensureRepo() != 0) return -1;
+  DIR *dir = opendir(local ? DB : PORTS);
+  if (!dir) return -1;
+  struct dirent *entry;
+  while ((entry = readdir(dir))) {
+    if (!validName(entry->d_name)) continue;
+    if (query && !strstr(entry->d_name, query)) continue;
+    char path[1024];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/%s%s", local ? DB : PORTS,
+      entry->d_name, local ? "" : "/Pkgfile");
+    if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) puts(entry->d_name);
+  }
+  closedir(dir);
+  return 0;
+}
+
 static void readLine(FILE *file, char *buffer, int size) {
   buffer[0] = '\0';
   if (fgets(buffer, size, file) != NULL) {
@@ -238,15 +281,16 @@ static void readLine(FILE *file, char *buffer, int size) {
 }
 
 static int pkgLoad(char *name, pkg *package) {
+  if (!validName(name)) return -1;
   char command[1024];
   snprintf(
     command,
     sizeof(command),
-    ". %s/%s/Pkgfile 2>/dev/null;"
+    "bash -c 'set -e; . %s/%s/Pkgfile;"
     "echo \"$name\";"
     "echo \"$version\";"
     "echo \"${source[@]}\";"
-    "echo \"${depends[@]}\"",
+    "echo \"${depends[@]}\"'",
     PORTS,
     name
   );
@@ -257,7 +301,7 @@ static int pkgLoad(char *name, pkg *package) {
   readLine(pipe, package->version, sizeof(package->version));
   readLine(pipe, package->source, sizeof(package->source));
   readLine(pipe, package->depends, sizeof(package->depends));
-  pclose(pipe);
+  if (pclose(pipe) != 0 || strcmp(name, package->name) != 0) return -1;
 
   return package->name[0] == '\0' ? -1 : 0;
 }
@@ -383,7 +427,7 @@ static int installTree(char *staging, char *path, FILE *manifest) {
     struct stat info;
     if (lstat(from, &info) < 0) {
       result = -1;
-      break;      
+      break;
     }
     fprintf(manifest, "%s\n", dest);
 
@@ -421,6 +465,7 @@ static int installFiles(pkg *package) {
 }
 
 static int removePackage(char *name) {
+  if (!validName(name)) return -1;
   char manifestPath[256];
   snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, name);
 
@@ -454,6 +499,7 @@ static int installed(char *name) {
 }
 
 static int install(char *name) {
+  if (!validName(name)) return -1;
   if (installed(name)) { return 0; }
 
   pkg package;
@@ -488,6 +534,16 @@ int main(int argc, char **argv) {
   sa.sa_flags = SA_RESTART;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGINT, &sa, NULL);
+  if (argc == 2 && strcmp(argv[1], "sync") == 0)
+    return syncRepo() != 0;
+  if (argc == 2 && strcmp(argv[1], "list") == 0)
+    return listPackages(0, NULL) != 0;
+  if (argc == 2 && strcmp(argv[1], "installed") == 0)
+    return listPackages(1, NULL) != 0;
+  if (argc == 3 && strcmp(argv[1], "search") == 0)
+    return listPackages(0, argv[2]) != 0;
+  if (argc >= 3 && strcmp(argv[1], "install") == 0 && ensureRepo() != 0)
+    return 1;
 
   if (argc == 4 && strcmp(argv[1], "install") == 0) {
     if (strcmp(argv[2], "--clean") == 0) {
@@ -506,7 +562,7 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "remove") == 0) {
     return removePackage(argv[2]) == 0 ? 0 : 1;
   }
-  fprintf(stderr, "usage: gpkg install [--clean] <package> | remove <package>\n");
+  fprintf(stderr, "usage: gpkg sync | list | installed | search <query> | install [--clean] <package> | remove <package>\n");
   return 1;
 }
 
