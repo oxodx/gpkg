@@ -1,0 +1,16 @@
+name=xfce4-session
+version=4.20.4
+source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+depends=(libwnck libxfce4windowing libxfce4ui)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr \
+      --sysconfdir=/etc \
+      --disable-legacy-sm
+
+  make -j$(nproc)
+
+  make DESTDIR="$PKG" install
+}
