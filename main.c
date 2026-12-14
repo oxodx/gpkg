@@ -508,13 +508,25 @@ static int installFiles(pkg *package) {
   snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, package->name);
 
   mkdir(DB, 0755);
-  FILE *manifest = fopen(manifestPath, "w");
+  char temporary[512];
+  snprintf(temporary, sizeof(temporary), "%s.tmp.XXXXXX", manifestPath);
+  int fd = mkstemp(temporary);
+  if (fd < 0) return -1;
+  FILE *manifest = fdopen(fd, "w");
+  if (!manifest) {
+    close(fd);
+    unlink(temporary);
+    return -1;
+  }
   if (manifest == NULL) {
     perror(manifestPath);
     return -1;
   }
   int result = installTree(pkgDir, "", manifest);
   if (fclose(manifest) != 0) result = -1;
+  if (result == 0 && rename(temporary, manifestPath) != 0)
+    result = -1;
+  if (result != 0) unlink(temporary);
   if (result == 0) result = saveVersion(package);
   return result;
 }
@@ -676,8 +688,31 @@ static int updateOne(char *name) {
   }
   if (strverscmp(old, package.version) >= 0) return 0;
   printf("\033[1;32m      Update\033[0m %s %s -> %s\n", name, old, package.version);
-  fprintf(stderr, "Upgrade pending: safe replacement not implemented\n");
-  return -1;
+  transactionCount = visitingCount = 0;
+  char dependencies[512];
+  strcpy(dependencies, package.depends);
+  char *rest = dependencies;
+  char *dep;
+  while ((dep = strtok_r(rest, " \t", &rest)) != NULL) {
+    if (resolve(dep) != 0) return -1;
+  }
+  printf("Upgrade %s from %s to %s? [Y/n] ",
+    name, old, package.version);
+  fflush(stdout);
+  char answer[32];
+  if (!fgets(answer, sizeof(answer), stdin)) return -1;
+  if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89)
+    return 0;
+  for (int i = 0; i < transactionCount; i++) {
+    pkg *p = &transaction[i];
+    if (build(p) != 0 || installFiles(p) != 0) return -1;
+  }
+  if (build(&package) != 0) {
+    fprintf(stderr, "error: upgrade build failed\n");
+    return -1;
+  }
+  puts("Upgrade built successfully; staged files are ready.");
+  return 0;
 }
 
 static int updatePackages(char *name) {
