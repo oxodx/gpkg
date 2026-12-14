@@ -739,12 +739,12 @@ static int updateOne(char *name, int explicit) {
   char recipe[1024];
   snprintf(recipe, sizeof(recipe), PORTS "/%s/Pkgfile", name);
   if (access(recipe, R_OK) != 0) {
-    fprintf(stderr, "\033[1;33mwarning:\033[0m %s is not in the repository\n", name);
+    fprintf(stderr, "\033[1;33m     Warning\033[0m %s is not in the repository\n", name);
     return explicit ? -1 : 0;
   }
   if (pkgLoad(name, &package) != 0) return -1;
   if (getVersion(name, old, sizeof(old)) != 0) {
-    fprintf(stderr, "\033[1;33mwarning:\033[0m %s has no recorded version\n", name);
+    fprintf(stderr, "\033[1;33m     Warning\033[0m %s has no recorded version\n", name);
     if (explicit) return install(name);
     return 0;
   }
@@ -784,6 +784,7 @@ static int updateOne(char *name, int explicit) {
 static int updatePackages(char *name) {
   if (syncRepo() != 0) return -1;
   if (name) return updateOne(name, 1);
+  puts(":: Checking installed packages...");
   DIR *dir = opendir(DB);
   if (!dir) return -1;
   struct dirent *entry;
@@ -798,6 +799,7 @@ static int updatePackages(char *name) {
     }
   }
   closedir(dir);
+  if (result == 0) puts("\033[1;32m        Done\033[0m Update check completed.");
   return result;
 }
 
