@@ -1,0 +1,22 @@
+name=libaom
+version=3.14.1
+source="https://storage.googleapis.com/aom-releases/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  sed -i 's/aom aom_static/aom/' cmake/aom_install.cmake
+
+  mkdir build
+  cd build
+
+  cmake -D CMAKE_INSTALL_PREFIX=/usr \
+    -D CMAKE_BUILD_TYPE=Release  \
+    -D BUILD_SHARED_LIBS=1       \
+    -D ENABLE_DOCS=no            \
+    -G Ninja ..
+
+  ninja -j$(nproc)
+  DESTDIR="$PKG" ninja install
+}

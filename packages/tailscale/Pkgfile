@@ -1,0 +1,29 @@
+name=tailscale
+version=1.106.5
+source="https://github.com/tailscale/tailscale/archive/refs/tags/v$version.tar.gz"
+depends=(go iptables)
+
+build() {
+  cd "$SRC/tailscale-$version"
+
+  export GOTOOLCHAIN=local
+  export GOMAXPROCS=16
+  export CGO_ENABLED=0
+  export GOCACHE="$SRC/go-cache"
+  export GOMODCACHE="$SRC/go-modules"
+
+  go mod download
+  go mod verify
+
+  go build -trimpath -o tailscale ./cmd/tailscale
+  go build -trimpath -o tailscaled ./cmd/tailscaled
+
+  install -Dm755 tailscale "$PKG/usr/bin/tailscale"
+  install -Dm755 tailscaled "$PKG/usr/sbin/tailscaled"
+  install -Dm644 cmd/tailscaled/tailscaled.service \
+      "$PKG/usr/lib/systemd/system/tailscaled.service"
+  install -Dm644 cmd/tailscaled/tailscaled.defaults \
+      "$PKG/etc/default/tailscaled"
+  install -Dm644 LICENSE \
+      "$PKG/usr/share/licenses/tailscale/LICENSE"
+}

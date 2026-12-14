@@ -1,0 +1,24 @@
+name=nodejs
+version=24.19.0
+source="https://nodejs.org/dist/v$version/node-v$version.tar.xz"
+depends=(libuv)
+
+build() {
+  cd "$SRC/node-v$version"
+
+  ./configure --prefix=/usr \
+      --shared-brotli \
+      --shared-cares \
+      --shared-libuv \
+      --shared-nghttp2 \
+      --shared-openssl \
+      --shared-simdutf \
+      --shared-zlib \
+      --with-intl=system-icu
+
+  make -j$(( ($(nproc) + 1) / 2 ))
+  make DESTDIR="$PKG" install
+
+  mkdir -p "$PKG/usr/share/doc"
+  ln -sf node "$PKG/usr/share/doc/node-$version"
+}

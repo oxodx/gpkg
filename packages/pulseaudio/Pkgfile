@@ -1,0 +1,21 @@
+name=pulseaudio
+version=17.0
+source="https://www.freedesktop.org/software/pulseaudio/releases/$name-$version.tar.xz"
+depends=(libsndfile)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  meson setup build \
+    --prefix=/usr \
+    --buildtype=release \
+    -Ddatabase=gdbm \
+    -Dspeex=disabled \
+    -Dbluez5=disabled \
+    -Ddoxygen=false \
+    -Dman=false \
+    -Dtests=false
+
+  ninja -C build -j$(nproc)
+  DESTDIR="$PKG" ninja -C build install
+}

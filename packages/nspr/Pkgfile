@@ -1,0 +1,19 @@
+name=nspr
+version=4.40
+source="https://archive.mozilla.org/pub/$name/releases/v$version/src/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version/$name"
+
+  sed -i '/^RELEASE/s|^|#|' pr/src/misc/Makefile.in
+  sed -i 's|$(LIBRARY) ||' config/rules.mk
+
+  ./configure --prefix=/usr \
+    --with-mozilla \
+    --with-pthreads \
+    $([ $(uname -m) = x86_64 ] && echo --enable-64bit)
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}

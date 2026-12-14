@@ -1,0 +1,19 @@
+name=tiff
+version=4.7.2
+source="https://download.osgeo.org/libtiff/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir -p tiff-build
+  cd tiff-build
+
+  cmake -D CMAKE_INSTALL_PREFIX=/usr \
+      -D CMAKE_BUILD_TYPE=Release  \
+      -W no-author -G Ninja ..
+  ninja -j$(nproc)
+
+  DESTDIR="$PKG" ninja install
+  mv -v "$PKG/usr/share/doc/tiff"{,-4.7.2}
+}

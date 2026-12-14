@@ -1,0 +1,19 @@
+name=libwebp
+version=1.6.0
+source="https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr \
+      --enable-libwebpmux \
+      --enable-libwebpdemux \
+      --enable-libwebpdecoder \
+      --enable-libwebpextras \
+      --enable-swap-16bit-csp \
+      --disable-static    
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}

@@ -1,0 +1,25 @@
+name=libnotify
+version=0.8.8
+source="https://download.gnome.org/sources/libnotify/0.8/$name-$version.tar.xz"
+depends=(gtk4)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build
+  cd build
+
+  meson setup --prefix=/usr       \
+    --buildtype=release \
+    -D gtk_doc=false \
+    -D man=false \
+    ..
+
+  ninja -j$(nproc)
+  DESTDIR="$PKG" ninja install
+
+  if [ -e /usr/share/doc/libnotify ]; then
+    rm -rf /usr/share/doc/libnotify-0.8.8
+    mv -v  /usr/share/doc/libnotify{,-0.8.8}
+  fi
+}

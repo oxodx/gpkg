@@ -1,0 +1,25 @@
+name=libvpx
+version=1.16.0
+source="https://github.com/webmproject/$name/archive/v$version/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  curl -fL --retry 5 \
+    "https://www.linuxfromscratch.org/patches/blfs/13.1/libvpx-1.16.0-security_fix-1.patch" \
+    -o "libvpx-1.16.0-security_fix-1.patch"
+  patch -Np1 -i ./libvpx-1.16.0-security_fix-1.patch
+
+  sed -i 's/cp -p/cp/' build/make/Makefile
+
+  mkdir libvpx-build
+  cd libvpx-build
+
+  ../configure --prefix=/usr \
+    --enable-shared \
+    --disable-static
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}

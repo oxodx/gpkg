@@ -1,0 +1,16 @@
+name=libevent
+version=2.1.13
+source="https://github.com/$name/$name/releases/download/release-$version-stable/$name-$version-stable.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version-stable"
+
+  sed -i 's/python/&3/' event_rpcgen.py
+
+  ./configure --prefix=/usr \
+              --disable-static
+
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}

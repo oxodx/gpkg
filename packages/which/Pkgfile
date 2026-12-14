@@ -1,0 +1,12 @@
+name=which
+version=2.25
+source="https://ftp.gnu.org/gnu/$name/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr
+  make -j$(nproc)
+  make DESTDIR="$PKG" install
+}
