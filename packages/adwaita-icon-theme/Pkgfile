@@ -1,0 +1,17 @@
+name=adwaita-icon-theme
+version=50.0
+source=("https://download.gnome.org/sources/$name/50/$name-50.0.tar.xz")
+depends=(librsvg)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build || true
+  cd build
+
+  meson setup --prefix=/usr ..
+
+  ninja -j$(nproc)
+
+  DESTDIR="$PKG" ninja install
+}
