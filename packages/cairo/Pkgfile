@@ -6,7 +6,7 @@ depends=()
 build() {
   cd "$SRC/$name-$version"
 
-  mason setup --prefix=/usr --buildtype=release ..
+  meson setup --prefix=/usr --buildtype=release ..
 
   ninja -j$(nproc)
 
