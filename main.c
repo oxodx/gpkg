@@ -306,6 +306,10 @@ static void readLine(FILE *file, char *buffer, int size) {
 }
 
 static int pkgLoad(char *name, pkg *package) {
+  char recipePath[1024];
+  if (!validName(name)) return -1;
+  snprintf(recipePath, sizeof(recipePath), PORTS "/%s/Pkgfile", name);
+  if (access(recipePath, R_OK) != 0) return -1;
   if (!validName(name)) return -1;
   char command[1024];
   snprintf(
