@@ -59,6 +59,8 @@ static void handleInterrupt(int sig) {
 }
 
 static int run(char *dir, char *argv[], const char *logPath) {
+  const char *activity = strcmp(argv[0], "git") == 0
+    ? "Synchronizing..." : "Building...";
   int fd[2];
 
   if (pipe(fd) < 0) { return -1; }
@@ -160,7 +162,7 @@ static int run(char *dir, char *argv[], const char *logPath) {
         fwrite(chunk, 1, n, log);
         fflush(log);
 
-        if (!logPath)
+        if (!interactive)
           fwrite(chunk, 1, n, stderr);
 
         for (ssize_t j = 0; j < n; j++) {
@@ -216,8 +218,8 @@ static int run(char *dir, char *argv[], const char *logPath) {
     printf("\r\033[2K");
 
     if (!done) {
-      printf("\033[1;32m  %s Building...\033[0m",
-        spinner[frame++ % 10]);
+      printf("\033[1;32m  %s %s\033[0m",
+        spinner[frame++ % 10], activity);
 
       int column = width - (int)strlen(timer) + 1;
 
@@ -259,16 +261,18 @@ static int validName(const char *name) {
 }
 
 static int syncRepo(void) {
+  mkdir("/var/log/gpkg", 0755);
+  const char *syncLog = "/var/log/gpkg/.sync.log";
   puts(":: Synchronizing package database...");
   fflush(stdout);
   char *dirs[] = {"mkdir", "-p", DB, NULL};
   if (run(NULL, dirs, NULL) != 0) return -1;
   if (access(REPO "/.git", F_OK) == 0) {
     char *pull[] = {"git", "-C", REPO, "pull", "--ff-only", NULL};
-    return run(NULL, pull, NULL);
+    return run(NULL, pull, syncLog);
   }
   char *clone[] = {"git", "clone", "--depth", "1", REPO_URL, REPO, NULL};
-  return run(NULL, clone, NULL);
+  return run(NULL, clone, syncLog);
 }
 
 static int ensureRepo(void) {
