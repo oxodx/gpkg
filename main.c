@@ -692,18 +692,25 @@ static int infoPackage(char *name) {
   return 0;
 }
 
-static int updateOne(char *name) {
+static int updateOne(char *name, int explicit) {
   pkg package;
   char old[32];
   if (!validName(name) || !installed(name)) return -1;
+  char recipe[1024];
+  snprintf(recipe, sizeof(recipe), PORTS "/%s/Pkgfile", name);
+  if (access(recipe, R_OK) != 0) {
+    fprintf(stderr, "\033[1;33mwarning:\033[0m %s is not in the repository\n", name);
+    return explicit ? -1 : 0;
+  }
   if (pkgLoad(name, &package) != 0) return -1;
   if (getVersion(name, old, sizeof(old)) != 0) {
-    fprintf(stderr, "%s: installed version unknown\n", name);
-    return -1;
+    fprintf(stderr, "\033[1;33mwarning:\033[0m %s has no recorded version\n", name);
+    if (explicit) return install(name);
+    return 0;
   }
   if (strverscmp(old, package.version) == 0) {
-    printf("%s is already up to date (%s).\n", name, old);
-    return install(name);
+    if (explicit) return install(name);
+    return 0;
   }
   if (strverscmp(old, package.version) > 0) return 0;
   printf("\033[1;32m      Update\033[0m %s %s -> %s\n", name, old, package.version);
@@ -736,7 +743,7 @@ static int updateOne(char *name) {
 
 static int updatePackages(char *name) {
   if (syncRepo() != 0) return -1;
-  if (name) return updateOne(name);
+  if (name) return updateOne(name, 1);
   DIR *dir = opendir(DB);
   if (!dir) return -1;
   struct dirent *entry;
@@ -747,7 +754,7 @@ static int updatePackages(char *name) {
     struct stat info;
     snprintf(path, sizeof(path), DB "/%s", entry->d_name);
     if (lstat(path, &info) == 0 && S_ISREG(info.st_mode)) {
-      if (updateOne(entry->d_name) != 0) result = -1;
+      if (updateOne(entry->d_name, 0) != 0) result = -1;
     }
   }
   closedir(dir);
