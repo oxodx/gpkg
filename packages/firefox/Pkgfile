@@ -1,5 +1,5 @@
 name=firefox
-version=153.2.0esr
+version=153.9.0esr
 source=(
   "https://archive.mozilla.org/pub/$name/releases/$version/source/$name-$version.source.tar.xz"
   "$name.desktop"
