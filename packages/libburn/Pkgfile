@@ -1,0 +1,15 @@
+name=libburn
+version=1.5.8
+source="https://files.libburnia-project.org/releases/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr --disable-static
+  
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
+
