@@ -241,7 +241,22 @@ for i in "${!urls[@]}"; do
         checksum_error "invalid sha256 for $file"
 done
 
-[[ $phase != check ]] || exit 0
+if [[ $phase == check ]]; then
+    for i in "${!urls[@]}"; do
+        url=${urls[i]}
+
+        if [[ $url == *://* ]]; then
+            [[ ${sums[i]} != SKIP ]] || exit 0
+        else
+            [[ $url != */* &&
+               -f $dir/recipe/$url &&
+               ! -L $dir/recipe/$url ]] || exit 0
+        fi
+    done
+
+    printf '%s\0' "${urls[@]}" "${sums[@]}" > "$HOME/.inputs"
+    exit 0
+fi
 
 verify_source() {
     local expected=$1
@@ -253,6 +268,7 @@ verify_source() {
         return
     fi
 
+    echo "Verifying $file"
     actual=$(sha256sum < "$path") ||
         checksum_error "cannot hash $path"
 
@@ -274,6 +290,7 @@ for i in "${!urls[@]}"; do
                 tar -xf "$file" ;;
         esac
     elif [[ $url == *://* ]]; then
+        echo "Downloading $file"
         curl -fsSL \
             --retry 5 \
             --retry-all-errors \
@@ -309,6 +326,7 @@ BUILD
         entry="$store/$id-$package"
         if [[ -d $entry/out && -f $entry/.modes ]] &&
            [[ $(sha256sum < "$entry/.modes" | cut -d" " -f1) == "$modes" ]]; then
+            echo "Restoring $package from store"
             local tmp
             tmp=$(mktemp -d "$work/restore.XXXXXXXX")
             cp -a --reflink=auto "$entry/out/." "$tmp/"
@@ -321,16 +339,38 @@ BUILD
     fi
     }
     stamp=$(inputs | sha256sum | cut -d' ' -f1)
-    if [[ $spec != "${!#}" && -f $retry/$package ]] &&
-       read -r previous key < "$retry/$package" && [[ $previous == "$stamp" ]]; then
-        recipe check
+    recipe check
+
+    if [[ -f $work/home/.inputs && ! -L $work/home/.inputs ]]; then
+        # Pinned remote sources and local recipe files.
+        # Resolve the cache key before downloading anything.
+        key=$({
+            echo "$stamp"
+            digest -C "$work" home/.inputs
+        } | sha256sum | cut -d' ' -f1)
+
         restore
+
+        if [[ ! -f $work/.cached ]]; then
+            recipe fetch
+        fi
+    else
+        # Unpinned remote sources require content-based lookup.
+        if [[ $spec != "${!#}" && -f $retry/$package ]] &&
+           read -r previous key < "$retry/$package" &&
+           [[ $previous == "$stamp" ]]; then
+            restore
+        fi
+
+        if [[ ! -f $work/.cached ]]; then
+            recipe fetch
+
+            key=$(inputs src | sha256sum | cut -d' ' -f1)
+
+            restore
+        fi
     fi
-    if [[ ! -f $work/.cached ]]; then
-        recipe fetch
-        key=$(inputs src | sha256sum | cut -d' ' -f1)
-        restore
-    fi
+
     echo "$key" > "$work/.key"
     if [[ -f $work/.cached ]]; then
         echo "Restored $package from store"
@@ -338,7 +378,12 @@ BUILD
         echo "Building $package in chroot"
         recipe build
     fi
-    digest -C "$work/pkg" . > "$work/.output"
+    if [[ -f $work/.cached ]]; then
+        # Already verified during restoration.
+        echo "$expected" > "$work/.output"
+    else
+        digest -C "$work/pkg" . > "$work/.output"
+    fi
     # Merge inside the chroot so absolute links resolve against its root.
     if [[ $spec != "${!#}" ]]; then
         chroot "$root" /bin/bash -ec '
