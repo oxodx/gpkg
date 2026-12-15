@@ -2,6 +2,7 @@ name=cargo-c
 version=0.10.24
 source=("https://github.com/lu-zero/$name/archive/v$version/$name-$version.tar.gz")
 depends=()
+makedepends=(rustc)
 
 build() {
   cd "$SRC/$name-$version"

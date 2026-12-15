@@ -1,0 +1,67 @@
+name=rustc
+version=1.97.1
+source="https://static.rust-lang.org/dist/$name-$version-src.tar.xz"
+depends=(curl)
+makedepends=(cmake)
+
+build() {
+  cd "$SRC/$name-$version-src"
+
+  local prefix="/opt/$name-$version"
+
+  mkdir -pv "$PKG$prefix"
+  ln -svfn "$name-$version" "$PKG/opt/$name"
+
+  cat > bootstrap.toml << EOF
+change-id = 154587
+
+[llvm]
+link-shared = true
+targets = "X86"
+
+[build]
+description = "for BLFS 13.1"
+docs = false
+tools = ["cargo", "clippy", "rustdoc", "rustfmt", "src"]
+
+[install]
+prefix = "$prefix"
+docdir = "share/doc/$name-$version"
+
+[rust]
+channel = "stable"
+lto = "thin"
+codegen-units = 1
+llvm-bitcode-linker = false
+
+[target.x86_64-unknown-linux-gnu]
+llvm-config = "/usr/bin/llvm-config"
+
+[target.i686-unknown-linux-gnu]
+llvm-config = "/usr/bin/llvm-config"
+EOF
+
+  export LIBSSH2_SYS_USE_PKG_CONFIG=1
+  export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
+
+  ./x.py build
+
+  DESTDIR="$PKG" ./x.py install
+
+  rm -fv "$PKG$prefix/share/doc/$name-$version/"*.old
+
+  install -vDm644 README.md \
+    "$PKG$prefix/share/doc/$name-$version/README.md"
+
+  install -vdm755 "$PKG/usr/share/zsh/site-functions"
+
+  ln -sfv /opt/rustc/share/zsh/site-functions/_cargo \
+    "$PKG/usr/share/zsh/site-functions/_cargo"
+
+  install -vdm755 "$PKG/usr/share/bash-completion/completions"
+
+  mv -v "$PKG/etc/bash_completion.d/cargo" \
+    "$PKG/usr/share/bash-completion/completions/cargo"
+
+  unset LIB{SSH2,SQLITE3}_SYS_USE_PKG_CONFIG
+}
