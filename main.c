@@ -793,7 +793,42 @@ static int updatePackages(char *name) {
   return result;
 }
 
+static int updateAndInstall = 0;
+
+static const struct {
+  const char *alias;
+  const char *command;
+} commandAliases[] = {
+  {"i",    "install"},
+  {"u",    "update"},
+  {"ui",   "install"},
+  {"r",    "remove"},
+  {"s",    "search"},
+  {"sy",   "sync"},
+  {"l",    "list"},
+  {"li",   "installed"},
+  {"h",    "--help"},
+  {"help", "--help"},
+  {NULL, NULL}
+};
+
+static void resolveAlias(int argc, char **argv) {
+  if (argc < 2) return;
+
+  for (int i = 0; commandAliases[i].alias; i++) {
+    if (!strcmp(argv[1], commandAliases[i].alias)) {
+      if (!strcmp(argv[1], "ui"))
+        updateAndInstall = 1;
+
+      argv[1] = (char *)commandAliases[i].command;
+      return;
+    }
+  }
+}
+
 int main(int argc, char **argv) {
+  resolveAlias(argc, argv);
+
   if (argc > 1 &&
       (strcmp(argv[1], "sync") == 0 ||
        strcmp(argv[1], "install") == 0 ||
@@ -840,7 +875,8 @@ int main(int argc, char **argv) {
     return listPackages(1, NULL) != 0;
   if (argc == 3 && strcmp(argv[1], "search") == 0)
     return listPackages(0, argv[2]) != 0;
-  if (argc >= 3 && strcmp(argv[1], "install") == 0 && ensureRepo() != 0)
+  if (argc >= 3 && !strcmp(argv[1], "install") &&
+      !updateAndInstall && ensureRepo() != 0)
     return 1;
   if (argc >= 3 && !strcmp(argv[1], "install")) {
     char *name = NULL;
@@ -850,7 +886,34 @@ int main(int argc, char **argv) {
       else if (!name && argv[i][0] != '-') name = argv[i];
       else return 1;
     }
-    return !name || install(name) != 0;
+    if (!name || !validName(name)) {
+      fprintf(stderr, RED "       Error" RESET
+        " Invalid or missing package name\n");
+      return 1;
+    }
+
+    if (updateAndInstall) {
+      int requestedMake = withMake;
+      withMake = 0;
+
+      if (updatePackages(NULL) != 0) {
+        fprintf(stderr, RED "       Error" RESET
+          " Update failed, installation cancelled.\n");
+        return 1;
+      }
+
+      withMake = requestedMake;
+
+      if (interrupted) return 1;
+
+      if (installed(name)) {
+        printf(GREEN "   Installed" RESET
+          " %s is already installed.\n", name);
+        return 0;
+      }
+    }
+
+    return install(name) != 0;
   }
   if (argc == 3 && strcmp(argv[1], "remove") == 0) {
     return removePackage(argv[2]) == 0 ? 0 : 1;
@@ -859,15 +922,29 @@ int main(int argc, char **argv) {
   puts("\033[1mUsage\033[0m");
   puts("  gpkg <command> [options]\n");
   puts("\033[1mCommands\033[0m");
-  puts("  \033[1;32msync                     " RESET " Synchronize package database");
-  puts("  \033[1;32mupdate [package]         " RESET " Update installed packages");
-  puts("  \033[1;32minstall [--with-makedepends] <pkg>  " RESET " Build and install a package");
-  puts("  \033[1;32mremove <package>         " RESET " Remove an installed package");
-  puts("  \033[1;32msearch [query]           " RESET " Search available packages");
-  puts("  \033[1;32mlist                     " RESET " List available packages");
-  puts("  \033[1;32minstalled                " RESET " List installed packages");
-  puts("  \033[1;32minfo <package>           " RESET " Display package information");
-  puts("  \033[1;32m--help                   " RESET " Display this help menu");
+  puts(GREEN "  i,  install <pkg>     " RESET " Build and install a package");
+  puts(GREEN "  u,  update [pkg]      " RESET " Update installed packages");
+  puts(GREEN "  ui <pkg>              " RESET " Update system and install a package");
+  puts(GREEN "  r,  remove <pkg>      " RESET " Remove an installed package");
+  puts(GREEN "  s,  search [query]    " RESET " Search available packages");
+  puts(GREEN "  sy, sync              " RESET " Synchronize package database");
+  puts(GREEN "  l,  list              " RESET " List available packages");
+  puts(GREEN "  li, installed         " RESET " List installed packages");
+  puts(GREEN "      info <pkg>        " RESET " Display package information");
+  puts(GREEN "  h,  --help            " RESET " Display this help menu");
+
+  puts("\n\033[1mOptions\033[0m");
+  puts(YELLOW "      --clean           " RESET " Start a clean build");
+  puts(YELLOW "      --debug           " RESET " Preserve failed build environments");
+  puts(YELLOW "      --with-makedepends" RESET " Install build dependencies on host");
+
+  puts("\n\033[1mExamples\033[0m");
+  puts("  gpkg i firefox");
+  puts("  gpkg u");
+  puts("  gpkg ui firefox");
+  puts("  gpkg s python");
+  puts("  gpkg i --debug python");
+  puts("");
   if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--help"))) return 0;
   return 1;
 }
