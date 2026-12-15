@@ -1,0 +1,17 @@
+name=libexif
+version=0.6.26
+source="https://github.com/$name/$name/releases/download/v$version/$name-$version.tar.bz2"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr \
+      --disable-static \
+      --with-doc-dir=$PKG/usr/share/doc/$name-$version
+
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
+

@@ -1,7 +1,7 @@
 name=ristretto
 version=0.14.0
 source="https://archive.xfce.org/src/apps/$name/0.14/$name-$version.tar.xz"
-depends=(libxfce4ui)
+depends=(libexif libxfce4ui)
 
 build() {
   cd "$SRC/$name-$version"
