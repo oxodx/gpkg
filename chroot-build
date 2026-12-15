@@ -2,6 +2,33 @@
 # Called under unshare with private mounts and a fresh PID namespace.
 set -euo pipefail
 umask 022
+store=/var/lib/gpkg/store
+index=$store/.keys
+digest() {
+    LC_ALL=C tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+        --format=gnu --hard-dereference -cf - "$@" | sha256sum | cut -d' ' -f1
+}
+restore_modes() (
+    cd "$1" || exit 1
+    local mode path last='' paths=()
+    while IFS= read -r -d '' mode && IFS= read -r -d '' path; do
+        if (( ${#paths[@]} )) && [[ $last != "$mode" || ${#paths[@]} -ge 128 ]]; then
+            chmod -- "$last" "${paths[@]}" || exit 1
+            paths=()
+        fi
+        last=$mode
+        paths+=("$path")
+    done
+    (( ${#paths[@]} )) && chmod -- "$last" "${paths[@]}"
+)
+publish() {
+    local key ref
+    key=$(<"$p/.key")
+    [[ $key =~ ^[0-9a-f]{64}$ ]]
+    ref=$(mktemp "$index/.ref.XXXXXXXX")
+    echo "${sum%% *} $(<"$p/.output") $(sha256sum < "$dest/.modes" | cut -d" " -f1)" > "$ref"
+    mv -T "$ref" "$index/$key"
+}
 if [[ ${1:-} == --store ]]; then
     mode=${3:-plain}
     report() {
@@ -15,11 +42,17 @@ if [[ ${1:-} == --store ]]; then
             printf '%12s %s\n' "$label" "$dest"
         fi
     }
-    store=/var/lib/gpkg/store
     install -d -m 0700 "$store"
     [[ -d $2/root/gpkg ]] || exit 0
     cd "$2/root/gpkg" || exit 1
+    install -d -m 0700 "$index"
     for p in *; do
+        if [[ -f $p/.cached && -f $p/.complete ]]; then
+            sum=$(<"$p/.cached")
+            dest="$store/$sum-$p"
+            report Cached
+            continue
+        fi
         [[ -d $p && -d $p/src && -d $p/build && -d $p/pkg ]] || continue
         tmp=$(mktemp -d "$store/.pending.XXXXXXXX")
         cp -a --reflink=auto "$p/src" "$p/build" "$tmp/"
@@ -27,19 +60,31 @@ if [[ ${1:-} == --store ]]; then
         if [[ ! -f $p/.complete ]]; then
             dest="$store/failed-$p-${tmp##*.}"
         else
+            (cd "$tmp/out" && find . ! -type l -printf '%m %p\0' |
+                LC_ALL=C sort -z | sed -z 's/ /\x00/') > "$tmp/.modes"
             chown -hR 0:0 "$tmp"
             chmod -R a-w "$tmp"
             sum=$(LC_ALL=C tar -C "$tmp" --sort=name --mtime=@0 --numeric-owner \
-                --format=gnu --hard-dereference -cf - src build out | sha256sum)
+                --format=gnu --hard-dereference -cf - src build out .modes | sha256sum)
             dest="$store/${sum%% *}-$p"
+            if [[ -d $dest ]]; then
+                actual=$(LC_ALL=C tar -C "$dest" --sort=name --mtime=@0 --numeric-owner \
+                    --format=gnu --hard-dereference -cf - src build out .modes 2>/dev/null |
+                    sha256sum) || actual=bad
+                if [[ $actual != "$sum" ]]; then
+                    mv -T "$dest" "$store/.damaged-$p-${tmp##*.}"
+                fi
+            fi
             if [[ -d $dest ]]; then
                 chmod -R u+w "$tmp"
                 rm -rf -- "$tmp"
+                publish
                 report Reused
                 continue
             fi
         fi
         mv -T -- "$tmp" "$dest"
+        if [[ -f $p/.complete ]]; then publish; fi
         report Stored
     done
     exit 0
@@ -112,14 +157,24 @@ mkdir -p "$root/dev/shm"
 mount -t tmpfs tmpfs \
     -o nosuid,nodev,mode=1777 \
     "$root/dev/shm"
-for package in "$@"; do
-    echo "Building $package in chroot"
+envkey=$({
+    uname -m
+    sha256sum "$0"
+    digest -C "$base" .
+    for f in /usr/bin/{cc,c++,ld,make,python3} /usr/lib/libc.so.6 /etc/os-release; do
+        if [[ -f $f ]]; then sha256sum "$f"; fi
+    done
+} | sha256sum)
+for spec in "$@"; do
+    read -r package force deps <<< "$spec"
+    echo "Checking $package"
     work="$root/gpkg/$package"
     mkdir "$work" "$work"/{src,build,pkg,home}
     cp -a "/var/lib/gpkg/repo/packages/$package" "$work/recipe"
     chmod -R a+rX "$work/recipe"
     chown 65534:65534 "$work"/{src,build,pkg,home}
-    chroot --userspec=65534:65534 --groups=65534 "$root" /bin/bash -es -- "$package" <<'BUILD'
+    recipe() {
+    chroot --userspec=65534:65534 --groups=65534 "$root" /bin/bash -es -- "$package" "$1" <<'BUILD'
 set -Eeo pipefail
 dir=/gpkg/$1
 export SRC=$dir/build PKG=$dir/pkg HOME=$dir/home
@@ -135,12 +190,19 @@ build_error() {
     exit "$status"
 }
 trap 'build_error "$BASH_COMMAND"' ERR
+phase=$2
 cd "$SRC"
 . "$dir/recipe/Pkgfile"
 for url in "${source[@]}"; do
     file=${url##*/}
     [[ -n $file && $file != . && $file != .. ]] || exit 1
-    if [[ $url == *://* ]]; then
+    if [[ $phase == build ]]; then
+        cp --reflink=auto -- "$dir/src/$file" "./$file"
+        case $file in
+            *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.txz|*.tbz2)
+                tar -xf "$file" ;;
+        esac
+    elif [[ $url == *://* ]]; then
         curl -fsSL \
             --retry 5 \
             --retry-all-errors \
@@ -155,16 +217,41 @@ for url in "${source[@]}"; do
         [[ $url != */* ]] || exit 1
         cp -- "$dir/recipe/$url" "$dir/src/$file"
     fi
-    cp --reflink=auto -- "$dir/src/$file" "./$file"
-    case $file in
-        *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.txz|*.tbz2)
-            tar -xf "$file" ;;
-    esac
 done
-build </dev/null
+if [[ $phase == build ]]; then build </dev/null; fi
 BUILD
+    }
+    recipe fetch
+    key=$({
+        echo "$envkey $package $deps"
+        digest -C "$work" recipe src
+        for dep in $deps; do
+            cat "$root/gpkg/$dep/.key" "$root/gpkg/$dep/.output"
+        done
+    } | sha256sum | cut -d' ' -f1)
+    echo "$key" > "$work/.key"
+    if [[ $force == 0 && -f $index/$key ]] &&
+       read -r id expected modes < "$index/$key" &&
+       [[ $id =~ ^[0-9a-f]{64}$ && $expected =~ ^[0-9a-f]{64}$ ]]; then
+        entry="$store/$id-$package"
+        if [[ -d $entry/out && -f $entry/.modes ]] &&
+           [[ $(sha256sum < "$entry/.modes" | cut -d" " -f1) == "$modes" ]]; then
+            mkdir "$work/restore"
+            cp -a --reflink=auto "$entry/out/." "$work/restore/"
+            if restore_modes "$work/restore" < "$entry/.modes" &&
+               [[ $(digest -C "$work/restore" .) == "$expected" ]]; then
+                mv -T "$work/restore" "$work/pkg"
+                echo "$id" > "$work/.cached"
+            fi
+        fi
+    fi
+    if [[ ! -f $work/.cached ]]; then
+        echo "Building $package in chroot"
+        recipe build
+    fi
+    digest -C "$work/pkg" . > "$work/.output"
     # Merge inside the chroot so absolute links resolve against its root.
-    if [[ $package != "${!#}" ]]; then
+    if [[ $spec != "${!#}" ]]; then
         chroot "$root" /bin/bash -ec '
             cp -a --no-preserve=ownership "/gpkg/$1/pkg/." /
             if command -v ldconfig >/dev/null; then ldconfig; fi

@@ -656,7 +656,13 @@ static int executePlan(void) {
   };
   int n = 0;
   while (args[n]) n++;
-  for (int i = 0; i < transactionCount; ++i) args[n++] = transaction[i].name;
+  static char spec[MAX_TRANSACTION][1100];
+  for (int i = 0; i < transactionCount; ++i) {
+    pkg *p = &transaction[i];
+    snprintf(spec[i], sizeof spec[i], "%.63s %d %.511s %.511s", p->name,
+             force && i == transactionCount-1, p->depends, p->makedepends);
+    args[n++] = spec[i];
+  }
   args[n] = NULL;
   mkdir("/var/log/gpkg", 0755);
   unlink("/var/log/gpkg/build.log");
@@ -1084,7 +1090,11 @@ int main(int argc, char **argv) {
   }
 
   if (operation == 'u') {
-    if (updatePackages(NULL) != 0 || interrupted)
+    int requestedForce = force;
+    force = 0;
+    int rc = updatePackages(NULL);
+    force = requestedForce;
+    if (rc != 0 || interrupted)
       return 1;
 
     if (!name)
