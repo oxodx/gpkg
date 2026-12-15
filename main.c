@@ -44,6 +44,7 @@ static volatile sig_atomic_t interrupted = 0;
 static int dry = 0;
 static int yes = 0;
 static int force = 0;
+static int cleanBuild = 0;
 static int verbose = 0;
 static int withMake = 0;
 static int debugBuild = 0;
@@ -709,7 +710,7 @@ static int plan(char *name) {
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
 
-    int rebuild = force && i == transactionCount - 1;
+    int rebuild = force && (cleanBuild || i == transactionCount - 1);
 
     const char *action =
       rebuild ? "Rebuild" :
@@ -746,7 +747,7 @@ static int executePlan(void) {
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
     snprintf(spec[i], sizeof spec[i], "%.63s %d %.511s %.511s", p->name,
-             force && i == transactionCount-1, p->depends, p->makedepends);
+             force && (cleanBuild || i == transactionCount - 1), p->depends, p->makedepends);
     args[n++] = spec[i];
   }
   args[n] = NULL;
@@ -948,6 +949,9 @@ static void usage(void) {
   puts(YELLOW "  -y, --yes             " RESET
     " Skip confirmation prompts");
 
+  puts(YELLOW "  -c, --clean           " RESET
+    " Rebuild the named package and all planned dependencies");
+
   puts(YELLOW "  -f, --force           " RESET
     " Rebuild the named package");
 
@@ -988,6 +992,7 @@ int main(int argc, char **argv) {
     {"info",             no_argument, NULL, 'Q'},
     {"dry-run",          no_argument, NULL, 'n'},
     {"yes",              no_argument, NULL, 'y'},
+    {"clean",            no_argument, NULL, 'c'},
     {"force",            no_argument, NULL, 'f'},
     {"with-makedepends", no_argument, NULL, 'm'},
     {"debug",            no_argument, NULL, 'd'},
@@ -1007,7 +1012,7 @@ int main(int argc, char **argv) {
   }
 
   while ((option = getopt_long(
-      argc, argv, "gSurslQnyfmdvh",
+      argc, argv, "gSurslQnyfcmdvh",
       options, NULL)) != -1) {
 
     switch (option) {
@@ -1027,6 +1032,10 @@ int main(int argc, char **argv) {
         yes = 1;
         break;
 
+      case 'c':
+        cleanBuild = 1;
+        force = 1;
+        break;
       case 'f':
         force = 1;
         break;
