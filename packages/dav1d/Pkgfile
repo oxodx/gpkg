@@ -1,5 +1,5 @@
 name=dav1d
-version=1.5.4
+version=1.5.5
 source="https://code.videolan.org/videolan/$name/-/archive/$version/$name-$version.tar.gz"
 depends=()
 
