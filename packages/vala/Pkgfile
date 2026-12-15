@@ -6,7 +6,8 @@ depends=()
 build() {
   cd "$SRC/$name-$version"
 
-  ./configure --prefix=/usr
+  ./configure --prefix=/usr \
+      --disable-valadoc
   
   make -j"$(nproc)"
   
