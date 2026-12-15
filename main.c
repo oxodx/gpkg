@@ -18,7 +18,10 @@
 #define REPO "/var/lib/gpkg/repo"
 #define REPO_URL "https://github.com/oxodx/gpkg.git"
 #define PORTS REPO "/packages"
-#define WORK "/var/cache/gpkg/build"
+#ifndef HELPER
+#define HELPER "/usr/libexec/gpkg-build"
+#endif
+static char root[] = "/var/tmp/gpkg.XXXXXX";
 #define DB "/var/lib/gpkg"
 
 #define GREEN "\033[1;32m"
@@ -30,12 +33,13 @@ typedef struct {
   char name[64];
   char version[32];
   char source[8192];
-  char depends[512];
+  char depends[512], makedepends[512];
+  int host;
 } pkg;
 
 static volatile sig_atomic_t buildPid = 0;
 static volatile sig_atomic_t interrupted = 0;
-static int cleanBuild = 0;
+static int withMake = 0;
 static int lockFd = -1;
 
 static int lockDatabase(void) {
@@ -311,142 +315,76 @@ static void readLine(FILE *file, char *buffer, int size) {
   }
 }
 
+// Read literal metadata without executing a Pkgfile on the host.
 static int pkgLoad(char *name, pkg *package) {
-  char recipePath[1024];
   if (!validName(name)) return -1;
-  snprintf(recipePath, sizeof(recipePath), PORTS "/%s/Pkgfile", name);
-  if (access(recipePath, R_OK) != 0) return -1;
-  if (!validName(name)) return -1;
-  char command[1024];
-  snprintf(
-    command,
-    sizeof(command),
-    "bash -c 'set -e; . %s/%s/Pkgfile;"
-    "echo \"$name\";"
-    "echo \"$version\";"
-    "printf \"%%s\\t\" \"${source[@]}\"; echo;"
-    "echo \"${depends[@]}\"'",
-    PORTS,
-    name
-  );
-
-  FILE *pipe = popen(command, "r");
-  if (pipe == NULL) { return -1; }
-  readLine(pipe, package->name, sizeof(package->name));
-  readLine(pipe, package->version, sizeof(package->version));
-  readLine(pipe, package->source, sizeof(package->source));
-  readLine(pipe, package->depends, sizeof(package->depends));
-  if (pclose(pipe) != 0 || strcmp(name, package->name) != 0) return -1;
-
-  return package->name[0] == '\0' ? -1 : 0;
-}
-
-static int fetch(char *url, char *dir) {
-  char *argv[] = {"curl", "-fL", "-sS", "--retry", "5", "--retry-all-errors", "--retry-delay", "2", "-C", "-", "-O", url, NULL};
-  return run(dir, argv, NULL);
-}
-
-static int build(pkg *package) {
-  char workDir[256];
-  char srcDir[512];
-  char pkgDir[512];
-  snprintf(workDir, sizeof(workDir), "%s/%s", WORK, package->name);
-  snprintf(srcDir, sizeof(srcDir), "%s/src", workDir);
-  snprintf(pkgDir, sizeof(pkgDir), "%s/pkg", workDir);
-
-  char marker[512];
-  snprintf(marker, sizeof(marker), "%s/.prepared", workDir);
-
-  char *clean[] = {"rm", "-rf", workDir, NULL};
-  char *makeDirs[] = {"mkdir", "-p", srcDir, pkgDir, NULL};
-
-  char cachedVersion[32] = {0};
-  FILE *cached = fopen(marker, "r");
-  if (cached) {
-    readLine(cached, cachedVersion, sizeof(cachedVersion));
-    fclose(cached);
-  }
-  int rebuild = cleanBuild || strcmp(cachedVersion, package->version) != 0;
-
-  if (rebuild) {
-    printf("\033[1;32m   Preparing\033[0m build directory\n");
-    if (rebuild && run(NULL, clean, NULL) != 0) return -1;
-    if (run(NULL, makeDirs, NULL) != 0) return -1;
-    char sources[sizeof(package->source)];
-    memcpy(sources, package->source, sizeof(sources));
-    char *rest = sources;
-    char *url;
-
-    while ((url = strtok_r(rest, "\t", &rest)) != NULL) {
-      char *filename = strrchr(url, 47);
-      filename = filename ? filename + 1 : url;
-      if (!*filename) return -1;
-
-      if (strstr(url, "://")) {
-        printf(GREEN " Downloading" RESET " %s\n", filename);
-        if (fetch(url, srcDir) != 0) return -1;
-      } else {
-        if (!strcmp(url, ".") || !strcmp(url, "..") || strchr(url, 47)) {
-          fprintf(stderr, RED "       Error" RESET " invalid local source: %s\n", url);
-          return -1;
+  char path[256], line[8192];
+  snprintf(path, sizeof(path), PORTS "/%s/Pkgfile", name);
+  FILE *fp = fopen(path, "r");
+  if (!fp) return -1;
+  memset(package, 0, sizeof(*package));
+  int ok = 1;
+  while (ok && fgets(line, sizeof(line), fp)) {
+    char *key = line + strspn(line, " \t");
+    if (!strncmp(key, "build", 5)) break;
+    if (*key == '#' || *key == '\n') continue;
+    char *val = strchr(key, '=');
+    if (!val) { ok = 0; break; }
+    *val++ = 0;
+    val[strcspn(val, "\r\n")] = 0;
+    if (!strcmp(key, "source")) {
+      int multi = *val == '(';
+      for (;;) {
+        if (strlen(package->source) + strlen(val) + 2 > sizeof(package->source)) {
+          ok = 0; break;
         }
-        char localPath[1024];
-        snprintf(localPath, sizeof(localPath), PORTS "/%s/%s", package->name, url);
-        printf(GREEN "     Copying" RESET " %s\n", filename);
-        char *copy[] = {"cp", "--", localPath, srcDir, NULL};
-        if (run(NULL, copy, NULL) != 0) return -1;
+        strcat(package->source, val);
+        if (!multi || strchr(val, ')')) break;
+        if (!fgets(line, sizeof(line), fp)) { ok = 0; break; }
+        line[strcspn(line, "\r\n")] = 0;
+        val = line;
       }
-
-      const char *extensions[] = {
-        ".tar", ".tar.gz", ".tar.xz", ".tar.bz2",
-        ".tar.zst", ".tgz", ".txz", ".tbz2", NULL
-      };
-
-      for (int i = 0; extensions[i]; i++) {
-        size_t len = strlen(filename);
-        size_t ext = strlen(extensions[i]);
-        if (len >= ext && !strcmp(filename + len - ext, extensions[i])) {
-          char *extract[] = {"tar", "-xf", filename, NULL};
-          printf(GREEN "  Extracting" RESET " %s\n", filename);
-          if (run(srcDir, extract, NULL) != 0) return -1;
-          break;
+    } else if (!strcmp(key, "depends") || !strcmp(key, "makedepends")) {
+      char *out = !strcmp(key, "depends") ? package->depends : package->makedepends;
+      if (*val++ != '(') { ok = 0; break; }
+      for (;;) {
+        char *end = strchr(val, ')');
+        if (end) *end = 0;
+        char *comment = strchr(val, '#');
+        if (comment) { *comment = 0; end = NULL; }
+        char *token;
+        while ((token = strsep(&val, " \t"))) {
+          if (!*token) continue;
+          size_t n = strlen(token);
+          if (n >= 2 && (*token == '"' || *token == 39) && token[n-1] == *token) {
+            token[n-1] = 0; token++;
+          }
+          if (!validName(token) || strlen(out)+strlen(token)+2 > sizeof(package->depends)) {
+            ok = 0; break;
+          }
+          if (*out) strcat(out, " ");
+          strcat(out, token);
         }
+        if (!ok || end) break;
+        if (!fgets(line, sizeof(line), fp)) { ok = 0; break; }
+        line[strcspn(line, "\r\n")] = 0;
+        val = line;
       }
+    } else if (!strcmp(key, "name") || !strcmp(key, "version")) {
+      val[strcspn(val, " \t")] = 0;
+      size_t n = strlen(val);
+      if (n >= 2 && (*val == '"' || *val == 39) && val[n-1] == *val) {
+        val[n-1] = 0; val++;
+      }
+      if (!strcmp(key, "name") && !strcmp(val, name)) strcpy(package->name, val);
+      else if (!strcmp(key, "version") && strlen(val) < sizeof(package->version))
+        strcpy(package->version, val);
+      else ok = 0;
     }
-
-    FILE *ready = fopen(marker, "w");
-    if (!ready) return -1;
-    fprintf(ready, "%s\n", package->version);
-    fclose(ready);
-  } else {
-    printf(GREEN "    Resuming" RESET " %s %s\n", package->name, package->version);
   }
-
-  char command[512];
-  snprintf(
-    command,
-    sizeof(command),
-    "set -e; . %s/%s/Pkgfile; build",
-    PORTS,
-    package->name
-  );
-  setenv("SRC", srcDir, 1);
-  setenv("PKG", pkgDir, 1);
-  char *script[] = {"bash", "-c", command, NULL};
-
-  mkdir("/var/log/gpkg", 0755);
-
-  char logPath[512];
-
-  snprintf(
-    logPath,
-    sizeof(logPath),
-    "/var/log/gpkg/%s.log",
-    package->name
-  );
-
-  printf(GREEN "   Compiling" RESET " %s v%s\n", package->name, package->version);
-  return run(srcDir, script, logPath);
+  if (ferror(fp)) ok = 0;
+  fclose(fp);
+  return ok && *package->name && *package->version ? 0 : -1;
 }
 
 static int copyFile(char *from, char *to, mode_t mode) {
@@ -526,7 +464,7 @@ static int installTree(char *staging, char *path, FILE *manifest) {
 static int saveVersion(pkg *p) {
   char path[512];
   if (mkdir(DB "/.versions", 0755) != 0 && errno != EEXIST) return -1;
-  snprintf(path, sizeof(path), DB "/.versions/%s", p->name);
+  snprintf(path, sizeof(path), DB "/.versions/%.63s", p->name);
   FILE *file = fopen(path, "w");
   if (!file) return -1;
   int ok = fprintf(file, "%s\n", p->version) >= 0;
@@ -546,8 +484,8 @@ static int getVersion(const char *name, char *version, size_t size) {
 static int installFiles(pkg *package) {
   char pkgDir[256];
   char manifestPath[256];
-  snprintf(pkgDir, sizeof(pkgDir), "%s/%s/pkg", WORK, package->name);
-  snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, package->name);
+  snprintf(pkgDir, sizeof(pkgDir), "%s/root/gpkg/%.63s/pkg", root, package->name);
+  snprintf(manifestPath, sizeof(manifestPath), "%s/%.63s", DB, package->name);
 
   mkdir(DB, 0755);
   char temporary[512];
@@ -631,12 +569,12 @@ static int installed(char *name) {
 static pkg transaction[MAX_TRANSACTION];
 static char visiting[MAX_TRANSACTION][64];
 static int transactionCount = 0;
-static const char *forcePackage = NULL;
+
 static int visitingCount = 0;
 
 static int resolve(char *name) {
   if (!validName(name)) return -1;
-  if (installed(name) && (!forcePackage || strcmp(name, forcePackage))) return 0;
+
   for (int i = 0; i < transactionCount; i++)
     if (!strcmp(transaction[i].name, name)) return 0;
   for (int i = 0; i < visitingCount; i++) {
@@ -646,14 +584,15 @@ static int resolve(char *name) {
     }
   }
   if (visitingCount >= MAX_TRANSACTION) return -1;
-  pkg package;
-  if (pkgLoad(name, &package) != 0) {
+  static pkg pending[MAX_TRANSACTION];
+  pkg *package = &pending[visitingCount];
+  if (pkgLoad(name, package) != 0) {
     fprintf(stderr, RED "       Error" RESET " package not found: %s\n", name);
     return -1;
   }
   strcpy(visiting[visitingCount++], name);
-  char dependencies[512];
-  strcpy(dependencies, package.depends);
+  char dependencies[1024];
+  snprintf(dependencies, sizeof(dependencies), "%s %s", package->depends, package->makedepends);
   char *rest = dependencies;
   char *dep;
   while ((dep = strtok_r(rest, " \t", &rest)) != NULL) {
@@ -664,12 +603,74 @@ static int resolve(char *name) {
   }
   visitingCount--;
   if (transactionCount >= MAX_TRANSACTION) return -1;
-  transaction[transactionCount++] = package;
+  transaction[transactionCount++] = *package;
   return 0;
 }
 
+// Reverse topological order promotes shared dependencies even when first
+// encountered through a build-only edge.
+static int plan(char *name) {
+  transactionCount = visitingCount = 0;
+  if (resolve(name)) return -1;
+  transaction[transactionCount-1].host = 1;
+  for (int i = transactionCount-1; i >= 0; --i) {
+    pkg *p = &transaction[i];
+    if (withMake) p->host = 1;
+    if (!p->host) continue;
+    char deps[512], *rest = deps, *dep;
+    strcpy(deps, p->depends);
+    while ((dep = strsep(&rest, " "))) {
+      for (int j = 0; j < i; ++j)
+        if (!strcmp(transaction[j].name, dep)) transaction[j].host = 1;
+    }
+    if (i != transactionCount-1 && installed(p->name)) p->host = 0;
+  }
+  for (int i = 0; i < transactionCount; ++i) {
+    pkg *p = &transaction[i];
+    printf("  %-12s %-24s %s\n", p->host ? "host" : "chroot only", p->name, p->version);
+  }
+  return 0;
+}
+
+static int executePlan(void) {
+  if (interrupted) return -1;
+  strcpy(root, "/var/tmp/gpkg.XXXXXX");
+  if (!mkdtemp(root)) { perror("build directory"); return -1; }
+  char *args[MAX_TRANSACTION+16] = {
+    "env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    "LC_ALL=C.UTF-8", "unshare", "--mount", "--propagation", "private",
+    "--pid", "--fork", "--kill-child", "--", HELPER, root, NULL
+  };
+  int n = 0;
+  while (args[n]) n++;
+  for (int i = 0; i < transactionCount; ++i) args[n++] = transaction[i].name;
+  args[n] = NULL;
+  mkdir("/var/log/gpkg", 0755);
+  unlink("/var/log/gpkg/build.log");
+  int result = run(NULL, args, "/var/log/gpkg/build.log");
+  if (result) fprintf(stderr, "Chroot build failed. Check " DB "/.base and namespace support.\n");
+  for (int i = 0; !result && i < transactionCount; ++i) {
+    if (interrupted) { result = -1; break; }
+    if (transaction[i].host) result = installFiles(&transaction[i]);
+  }
+  pid_t child = fork();
+  if (!child) {
+    signal(SIGINT, SIG_IGN);
+    signal(SIGTERM, SIG_IGN);
+    execl("/bin/rm", "rm", "-rf", "--one-file-system", "--", root, (char *)NULL);
+    _exit(127);
+  }
+  int status = -1;
+  if (child > 0) while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+  if (status != 0) {
+    fprintf(stderr, "Could not clean %s\n", root);
+    return -1;
+  }
+  return result;
+}
+
 static int install(char *name) {
-  forcePackage = NULL;
+  if (!validName(name)) return -1;
   if (installed(name)) {
     printf(GREEN "   Installed" RESET " %s is already installed.\n", name);
     printf(YELLOW "     Confirm" RESET " Force recompilation? [y/N] ");
@@ -680,19 +681,10 @@ static int install(char *name) {
       puts(GREEN "        Done" RESET " Nothing to do.");
       return 0;
     }
-    forcePackage = name;
-    cleanBuild = 1;
+
+
   }
-  transactionCount = visitingCount = 0;
-  puts("\n:: Resolving dependencies...");
-  if (resolve(name) != 0) return -1;
-  if (!transactionCount) {
-    puts(GREEN "        Done" RESET " Nothing to do.");
-    return 0;
-  }
-  printf("Packages (%d)\n", transactionCount);
-  for (int i = 0; i < transactionCount; i++)
-    printf("  %-24s %s\n", transaction[i].name, transaction[i].version);
+  if (plan(name)) return -1;
   printf(YELLOW "     Confirm" RESET " Proceed with installation? [Y/n] ");
   fflush(stdout);
   char answer[32];
@@ -701,16 +693,7 @@ static int install(char *name) {
     puts(YELLOW "   Cancelled" RESET " Transaction cancelled.");
     return 0;
   }
-  for (int i = 0; i < transactionCount; i++) {
-    if (interrupted) return -1;
-    pkg *p = &transaction[i];
-    printf(GREEN "[%d/%d]" RESET " %s %s\n",
-      i + 1, transactionCount, p->name, p->version);
-    if (build(p) != 0 || installFiles(p) != 0) {
-      fprintf(stderr, RED "       Error" RESET " transaction failed at %s\n", p->name);
-      return -1;
-    }
-  }
+  if (executePlan()) return -1;
   puts(GREEN "        Done" RESET " Transaction completed successfully.");
   return 0;
 }
@@ -727,6 +710,7 @@ static int infoPackage(char *name) {
   printf(GREEN "     Version" RESET " %s\n", package.version);
   printf(GREEN "      Source" RESET " %s\n", package.source);
   printf(GREEN "     Depends" RESET " %s\n", *package.depends ? package.depends : "none");
+  printf(GREEN " MakeDepends" RESET " %s\n", *package.makedepends ? package.makedepends : "none");
   printf(GREEN "   Installed" RESET " %s\n", installed(name) ? "yes" : "no");
   if (installed(name)) {
     printf(GREEN "       Local" RESET " %s\n", getVersion(name, version, sizeof(version)) == 0 ? version : "unknown");
@@ -756,14 +740,7 @@ static int updateOne(char *name, int explicit) {
   }
   if (strverscmp(old, package.version) > 0) return 0;
   printf(GREEN "      Update" RESET " %s %s -> %s\n", name, old, package.version);
-  transactionCount = visitingCount = 0;
-  char dependencies[512];
-  strcpy(dependencies, package.depends);
-  char *rest = dependencies;
-  char *dep;
-  while ((dep = strtok_r(rest, " \t", &rest)) != NULL) {
-    if (resolve(dep) != 0) return -1;
-  }
+  if (plan(name)) return -1;
   printf(YELLOW "     Confirm" RESET " Upgrade %s from %s to %s? [Y/n] ",
     name, old, package.version);
   fflush(stdout);
@@ -771,16 +748,7 @@ static int updateOne(char *name, int explicit) {
   if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
   if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89)
     return 0;
-  for (int i = 0; i < transactionCount; i++) {
-    pkg *p = &transaction[i];
-    if (build(p) != 0 || installFiles(p) != 0) return -1;
-  }
-  if (build(&package) != 0) {
-    fprintf(stderr, RED "       Error" RESET " upgrade build failed\n");
-    return -1;
-  }
-  puts(GREEN "       Built" RESET " Upgrade built successfully; staged files are ready.");
-  return 0;
+  return executePlan();
 }
 
 static int updatePackages(char *name) {
@@ -827,6 +795,7 @@ int main(int argc, char **argv) {
   sa.sa_flags = 0;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGINT, &sa, NULL);
+  sigaction(SIGTERM, &sa, NULL);
   if (argc == 3 && strcmp(argv[1], "info") == 0)
     return infoPackage(argv[2]) != 0;
   if ((argc == 2 || argc == 3) && strcmp(argv[1], "update") == 0)
@@ -843,18 +812,15 @@ int main(int argc, char **argv) {
     return listPackages(0, argv[2]) != 0;
   if (argc >= 3 && strcmp(argv[1], "install") == 0 && ensureRepo() != 0)
     return 1;
-  if (argc == 4 && strcmp(argv[1], "install") == 0) {
-    if (strcmp(argv[2], "--clean") == 0) {
-      cleanBuild = 1;
-      return install(argv[3]) == 0 ? 0 : 1;
+  if (argc >= 3 && !strcmp(argv[1], "install")) {
+    char *name = NULL;
+    for (int i = 2; i < argc; ++i) {
+      if (!strcmp(argv[i], "--with-makedepends")) withMake = 1;
+      else if (!strcmp(argv[i], "--clean")) continue;
+      else if (!name && argv[i][0] != '-') name = argv[i];
+      else return 1;
     }
-    if (strcmp(argv[3], "--clean") == 0) {
-      cleanBuild = 1;
-      return install(argv[2]) == 0 ? 0 : 1;
-    }
-  }
-  if (argc == 3 && strcmp(argv[1], "install") == 0) {
-    return install(argv[2]) == 0 ? 0 : 1;
+    return !name || install(name) != 0;
   }
   if (argc == 3 && strcmp(argv[1], "remove") == 0) {
     return removePackage(argv[2]) == 0 ? 0 : 1;
@@ -865,7 +831,7 @@ int main(int argc, char **argv) {
   puts("\033[1mCommands\033[0m");
   puts("  \033[1;32msync                     " RESET " Synchronize package database");
   puts("  \033[1;32mupdate [package]         " RESET " Update installed packages");
-  puts("  \033[1;32minstall [--clean] <pkg>  " RESET " Build and install a package");
+  puts("  \033[1;32minstall [--with-makedepends] <pkg>  " RESET " Build and install a package");
   puts("  \033[1;32mremove <package>         " RESET " Remove an installed package");
   puts("  \033[1;32msearch [query]           " RESET " Search available packages");
   puts("  \033[1;32mlist                     " RESET " List available packages");

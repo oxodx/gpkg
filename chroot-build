@@ -1,0 +1,60 @@
+#!/bin/bash
+# Called under unshare with private mounts and a fresh PID namespace.
+set -euo pipefail
+umask 022
+root=$1/root
+mkdir "$root"
+shift
+base=/var/lib/gpkg/.base
+[[ -x $base/bin/bash ]] || { echo "Missing build root at $base (see CHROOT.md)" >&2; exit 1; }
+cp -a --reflink=auto "$base/." "$root/"
+mkdir "$root/gpkg"
+mkdir -p "$root"/{dev,proc,tmp}
+chmod 1777 "$root/tmp"
+mount -t proc -o nosuid,nodev,noexec proc "$root/proc"
+mount -t tmpfs -o nosuid,noexec tmpfs "$root/dev"
+for node in null zero random urandom; do
+    touch "$root/dev/$node"
+    mount --bind "/dev/$node" "$root/dev/$node"
+done
+ln -s /proc/self/fd "$root/dev/fd"
+mkdir -m 1777 "$root/dev/shm"
+for package in "$@"; do
+    echo "Building $package in chroot"
+    work="$root/gpkg/$package"
+    mkdir "$work" "$work"/{src,pkg,home}
+    cp -a "/var/lib/gpkg/repo/packages/$package" "$work/recipe"
+    chmod -R a+rX "$work/recipe"
+    chown 65534:65534 "$work"/{src,pkg,home}
+    chroot --userspec=65534:65534 --groups=65534 "$root" /bin/bash -es -- "$package" <<'BUILD'
+set -eo pipefail
+dir=/gpkg/$1
+export SRC=$dir/src PKG=$dir/pkg HOME=$dir/home
+cd "$SRC"
+. "$dir/recipe/Pkgfile"
+for url in "${source[@]}"; do
+    file=${url##*/}
+    [[ -n $file && $file != . && $file != .. ]] || exit 1
+    if [[ $url == *://* ]]; then
+        curl -fsSL --retry 5 -o "$file" -- "$url"
+    else
+        [[ $url != */* ]] || exit 1
+        cp -- "$dir/recipe/$url" .
+    fi
+    case $file in
+        *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.txz|*.tbz2)
+            tar -xf "$file" ;;
+    esac
+done
+build </dev/null
+BUILD
+    # Merge inside the chroot so absolute links resolve against its root.
+    if [[ $package != "${!#}" ]]; then
+        chroot "$root" /bin/bash -ec '
+            cp -a --no-preserve=ownership "/gpkg/$1/pkg/." /
+            if command -v ldconfig >/dev/null; then ldconfig; fi
+        ' bash "$package"
+    fi
+    rm -rf -- "$work/src" "$work/home"
+    chmod 0700 "$work"
+done
