@@ -203,12 +203,72 @@ build_error() {
 trap 'build_error "$BASH_COMMAND"' ERR
 phase=$2
 cd "$SRC"
+unset sha256 source
 . "$dir/recipe/Pkgfile"
-for url in "${source[@]}"; do
+
+checksum_error() {
+    echo "Error: ${dir##*/}/Pkgfile: $*" >&2
+    exit 1
+}
+
+urls=("${source[@]}")
+sums=("${sha256[@]}")
+
+(( ${#sums[@]} )) ||
+    checksum_error "missing sha256 (use SKIP explicitly)"
+
+if (( ${#urls[@]} == 0 )); then
+    [[ ${#sums[@]} == 1 && ${sums[0]} == SKIP ]] ||
+        checksum_error "a recipe without sources requires sha256=SKIP"
+elif (( ${#urls[@]} != ${#sums[@]} )); then
+    checksum_error "expected one sha256 per source"
+fi
+
+declare -A seen=()
+
+for i in "${!urls[@]}"; do
+    file=${urls[i]##*/}
+
+    [[ -n $file && $file != . && $file != .. ]] ||
+        checksum_error "invalid source filename"
+
+    [[ -z ${seen[$file]+x} ]] ||
+        checksum_error "duplicate filename: $file"
+
+    seen[$file]=1
+
+    [[ ${sums[i]} == SKIP || ${sums[i]} =~ ^[0-9a-fA-F]{64}$ ]] ||
+        checksum_error "invalid sha256 for $file"
+done
+
+[[ $phase != check ]] || exit 0
+
+verify_source() {
+    local expected=$1
+    local path=$2
+    local actual
+
+    if [[ $expected == SKIP ]]; then
+        echo "Skipping SHA-256 for ${path##*/}"
+        return
+    fi
+
+    actual=$(sha256sum < "$path") ||
+        checksum_error "cannot hash $path"
+
+    actual=${actual%% *}
+
+    [[ $actual == "${expected,,}" ]] ||
+        checksum_error "SHA-256 mismatch for ${path##*/} (expected $expected, got $actual)"
+}
+
+for i in "${!urls[@]}"; do
+    url=${urls[i]}
     file=${url##*/}
     [[ -n $file && $file != . && $file != .. ]] || exit 1
     if [[ $phase == build ]]; then
         cp --reflink=auto -- "$dir/src/$file" "./$file"
+        verify_source "${sums[i]}" "./$file"
         case $file in
             *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.txz|*.tbz2)
                 tar -xf "$file" ;;
@@ -227,6 +287,9 @@ for url in "${source[@]}"; do
     else
         [[ $url != */* ]] || exit 1
         cp -- "$dir/recipe/$url" "$dir/src/$file"
+    fi
+    if [[ $phase == fetch ]]; then
+        verify_source "${sums[i]}" "$dir/src/$file"
     fi
 done
 if [[ $phase == build ]]; then build </dev/null; fi
@@ -260,6 +323,7 @@ BUILD
     stamp=$(inputs | sha256sum | cut -d' ' -f1)
     if [[ $spec != "${!#}" && -f $retry/$package ]] &&
        read -r previous key < "$retry/$package" && [[ $previous == "$stamp" ]]; then
+        recipe check
         restore
     fi
     if [[ ! -f $work/.cached ]]; then

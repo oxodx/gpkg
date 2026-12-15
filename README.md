@@ -279,6 +279,7 @@ Bash expands the source expressions inside the chroot.
 name=hello
 version=2.12.1
 source=("https://ftp.gnu.org/gnu/hello/hello-${version}.tar.gz")
+sha256=("SKIP")
 depends=()
 makedepends=()
 
@@ -301,12 +302,77 @@ source=(
   "https://ftp.gnu.org/gnu/hello/hello-${version}.tar.gz"
   "fix-build.patch"
 )
+sha256=("SKIP" "SKIP")
 ```
 
 gpkg copies each input into the build directory and extracts recognized tar
 archives there. Local patches are available as `$SRC/fix-build.patch`.
 Apply them explicitly in `build()`. Check the archive's top-level directory
 before writing the first `cd`, since capitalization matters.
+
+### Source verification
+
+Every Pkgfile must explicitly declare `sha256`.
+
+The checksum is verified after downloading or copying the source
+and before extracting its contents.
+
+```bash
+source="https://example.org/$name-$version.tar.xz"
+sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+```
+
+Replace the example digest with the actual SHA-256 checksum of the
+source archive.
+
+Multiple sources require one checksum per entry, in the same order.
+
+```bash
+source=(
+  "https://example.org/$name-$version.tar.xz"
+  "fix-build.patch"
+)
+
+sha256=(
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  "SKIP"
+)
+```
+
+Generate a checksum from a trusted local file using:
+
+```bash
+sha256sum hello-2.12.1.tar.gz
+```
+
+Whenever possible, compare against a checksum published by the
+upstream project.
+
+To explicitly disable verification for a source:
+
+```bash
+sha256=SKIP
+```
+
+Recipes without source files must also declare `sha256=SKIP`.
+
+| Value | Result |
+| :--- | :--- |
+| Valid SHA-256 digest | Verify source |
+| `SKIP` | Skip verification |
+| Missing declaration | Reject |
+| Empty declaration | Reject |
+| Malformed digest | Reject |
+| Checksum mismatch | Reject |
+| Incorrect number of checksums | Reject |
+
+> [!WARNING]
+> `SKIP` disables source integrity verification for the corresponding
+> input. Use it only when you intentionally accept unverified sources.
+
+Source checksums and package store hashes serve separate purposes.
+Source checksums validate recipe inputs. Store hashes identify the
+resulting build artifacts.
 
 ### Dependencies
 
