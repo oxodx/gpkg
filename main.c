@@ -768,12 +768,19 @@ static int executePlan(void) {
   mkdir("/var/log/gpkg", 0755);
   unlink("/var/log/gpkg/build.log");
   int result = run(NULL, args, "/var/log/gpkg/build.log");
-  char *save[] = {HELPER, "--store", root, isatty(STDERR_FILENO) ? "tty" : "plain", NULL};
+  if (result) fprintf(stderr, RED "       Error" RESET " Chroot build failed. See /var/log/gpkg/build.log\n");
+
+  char *save[] = {
+    HELPER, "--store", root,
+    isatty(STDERR_FILENO) ? "tty" : "plain",
+    "",
+    debugBuild ? "keep" : "move",
+    NULL
+  };
   if (run(NULL, save, NULL) != 0) {
     fprintf(stderr, RED "       Error" RESET " Store failed or interrupted. Build retained at %s\n", root);
     return -1;
   }
-  if (result) fprintf(stderr, RED "       Error" RESET " Chroot build failed. See /var/log/gpkg/build.log\n");
   for (int i = 0; !result && i < transactionCount; ++i) {
     if (interrupted) { result = -1; break; }
     if (transaction[i].host) result = installFiles(&transaction[i]);

@@ -76,6 +76,24 @@ if [[ ${1:-} == --store ]]; then
             continue
         fi
         [[ -d $p && -d $p/src && -d $p/build && -d $p/pkg ]] || continue
+        if [[ ! -f $p/.complete ]]; then
+            if [[ ${5:-keep} == move &&
+                  $(stat -c %d "$p") == "$(stat -c %d "$store")" ]]; then
+
+                dest=$(mktemp -d "$store/failed-$p-XXXXXXXX")
+
+                printf '%12s %s\n' Saving "$dest"
+
+                mv -T -- "$p/src" "$dest/src"
+                mv -T -- "$p/build" "$dest/build"
+                mv -T -- "$p/pkg" "$dest/out"
+
+                report Failed
+                continue
+            fi
+
+            printf '%12s %s\n' Copying "failed $p build to store"
+        fi
         tmp=$(mktemp -d "$store/.pending.XXXXXXXX")
         cp -a --reflink=auto "$p/src" "$p/build" "$tmp/"
         cp -a --reflink=auto "$p/pkg" "$tmp/out"
@@ -209,9 +227,9 @@ build_error() {
     echo
     echo "Build failed with exit code $status"
     echo "Working directory: $PWD"
-    echo "Failed command: $1"
     echo "Source directory contents:"
     ls -lah "$SRC" || true
+    echo "Failed command: $1"
     exit "$status"
 }
 trap 'build_error "$BASH_COMMAND"' ERR
