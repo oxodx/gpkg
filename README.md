@@ -45,7 +45,10 @@ sudo make install
 ```
 
 With the default prefix, Make installs `/usr/bin/gpkg` and
-`/usr/libexec/gpkg-build`. A direct `sudo make install` also initializes
+`/usr/libexec/gpkg-build`, plus `/usr/libexec/gpkg-build-gc` for garbage
+collection. Garbage collection requires Python 3 at `/usr/bin/python3`.
+
+A direct `sudo make install` also initializes
 `/var/lib/gpkg/.base`. It preserves an existing base with a working
 `/bin/bash`. Staged installs using `DESTDIR` skip initialization.
 
@@ -71,174 +74,198 @@ dependencies are installed on the host by default.
 
 ## Usage
 
-```text
+```bash
 gpkg [options] [package]
 ```
 
-Installation is the default operation. Short options can be combined
-into a single argument.
+Installing a package is the default operation. Short options can be
+combined to perform multiple operations in a single command.
 
 ### Operations
 
 | Short | Long | Description |
-| --- | --- | --- |
+| :---: | :--- | :--- |
 | | | Install the specified package |
-| `-S` | `--sync` | Synchronize the package database |
+| `-S` | `--sync` | Synchronize the package repository |
 | `-u` | `--update` | Upgrade installed packages using local recipes |
 | `-r` | `--remove` | Remove an installed package |
-| `-s` | `--search` | Search or list available packages |
+| `-s` | `--search` | Search available packages or list all |
 | `-l` | `--installed` | List installed packages |
-| `-Q` | `--info` | Show package information |
-| `-h` | `--help` | Display available operations and options |
+| `-Q` | `--info` | Display package information |
+| `-g` | `--gc` | Collect obsolete package store entries |
 
 ### Options
 
 | Short | Long | Description |
-| --- | --- | --- |
-| `-d` | `--debug` | Preserve failed build environments |
-| `-f` | `--force` | Force recompilation of the named package |
-| `-m` | `--with-makedepends` | Install build dependencies on the host |
-| `-n` | `--dry-run` | Preview changes using cached recipes |
-| `-v` | `--verbose` | Stream full build output |
+| :---: | :--- | :--- |
+| `-n` | `--dry-run` | Preview a transaction without making changes |
 | `-y` | `--yes` | Automatically accept confirmation prompts |
+| `-f` | `--force` | Force installation while allowing cache reuse |
+| `-c` | `--clean` | Bypass the requested package's cached output |
+| `-m` | `--with-makedepends` | Install build dependencies on the host |
+| `-d` | `--debug` | Preserve temporary build directories on failure |
+| `-v` | `--verbose` | Display complete build output |
+| `-h` | `--help` | Display the help menu |
 
 ### Examples
 
 ```bash
-# Synchronize the package database
+# Synchronize the package repository
 sudo gpkg -S
 
-# Synchronize and upgrade the system
+# Upgrade installed packages
+sudo gpkg -u
+
+# Synchronize and upgrade
 sudo gpkg -Su
 
-# Perform an unattended system upgrade
+# Perform an unattended upgrade
 sudo gpkg -Suy
 
 # Install a package
-sudo gpkg firefox
+sudo gpkg hello
 
 # Synchronize before installing
-sudo gpkg -S firefox
+sudo gpkg -S hello
 
 # Upgrade the system and install a package
-sudo gpkg -Su firefox
+sudo gpkg -Su hello
 
-# Force recompilation
-sudo gpkg -f firefox
+# Retry an installation using cached outputs
+sudo gpkg -f hello
 
-# Install build dependencies on the host
-sudo gpkg -m firefox
+# Force a clean rebuild
+sudo gpkg -cf hello
+
+# Synchronize and force a clean rebuild
+sudo gpkg -Scf hello
+
+# Include build dependencies on the host
+sudo gpkg -m hello
 
 # Remove a package
-sudo gpkg -r firefox
+sudo gpkg -r hello
 
 # Search available packages
-gpkg -s firefox
+gpkg -s hello
 
-# List all available packages
+# List available packages
 gpkg -s
 
 # List installed packages
 gpkg -l
 
 # Display package information
-gpkg -Q firefox
+gpkg -Q hello
 
 # Preview an installation
-gpkg -n firefox
+gpkg -n hello
 
 # Preview available upgrades
 gpkg -un
 
-# Debug an installation with verbose output
-sudo gpkg -dv firefox
+# Preview garbage collection
+sudo gpkg -gn
+
+# Run garbage collection
+sudo gpkg -g
+
+# Debug an installation
+sudo gpkg -dv hello
 ```
 
 ### Synchronization
 
-Repository synchronization is explicit. gpkg uses the locally available
-package database for all operations unless `-S` is specified.
+Repository synchronization and package upgrades are independent
+operations.
 
-The package database resides in `/var/lib/gpkg/repo`.
+| Command | Synchronizes | Upgrades |
+| :--- | :---: | :---: |
+| `gpkg -S` | Yes | No |
+| `gpkg -u` | No | Yes |
+| `gpkg -Su` | Yes | Yes |
+| `gpkg -un` | No | Preview |
 
-| Command | Behavior |
-| --- | --- |
-| `gpkg -S` | Synchronize the package database |
-| `gpkg -u` | Upgrade using local recipes |
-| `gpkg -Su` | Synchronize and upgrade |
-| `gpkg -Suy` | Synchronize and upgrade without confirmation |
-| `gpkg firefox` | Install using local recipes |
-| `gpkg -S firefox` | Synchronize and install Firefox |
-| `gpkg -u firefox` | Upgrade and install Firefox using local recipes |
-| `gpkg -Su firefox` | Synchronize, upgrade and install Firefox |
-| `gpkg -un` | Preview available upgrades |
-| `gpkg -Sun` | Preview upgrades without synchronizing or modifying the system |
+The local repository is stored under `/var/lib/gpkg/repo`.
 
-On a fresh installation, initialize the package database with:
+Dry runs always use the local repository and never perform a network
+synchronization, even when combined with `-S`.
 
-```bash
-sudo gpkg -S
-```
+### Forced installations and clean builds
 
-Subsequent installations, upgrades and searches use the existing
-database without automatically refreshing it.
+The `-f` and `-c` flags control separate parts of an installation.
 
-```bash
-# Refresh repository metadata
-sudo gpkg -S
+| Command | Force installation | Reuse target cache | Reuse dependency cache |
+| :--- | :---: | :---: | :---: |
+| `gpkg hello` | No | Yes | Yes |
+| `gpkg -f hello` | Yes | Yes | Yes |
+| `gpkg -c hello` | No | No | Yes |
+| `gpkg -cf hello` | Yes | No | Yes |
 
-# Inspect available upgrades
-gpkg -un
+Use `-f` to retry an installation or reinstall a package from a valid
+cached output.
 
-# Perform upgrades
-sudo gpkg -u
-```
+Use `-c` to request a fresh build of the specified package. An already
+installed package still requires `-f`.
 
-Alternatively, combine synchronization and upgrades into a single
-operation:
+Use `-cf` to force a fresh build regardless of installation status.
 
-```bash
-sudo gpkg -Su
-```
+Neither flag removes existing store entries or cleans the repository.
+Dependencies remain eligible for cache restoration in every case.
 
-Installing packages may still require network access to download
-upstream sources. Repository synchronization and source fetching
-are independent operations.
+When combined with `-u`, these flags apply to the explicitly requested
+package after the system upgrade pass.
 
 ### Transactions
 
-Before installation, gpkg resolves runtime and build dependencies and
-displays the resulting transaction.
+Before installation, gpkg resolves dependencies and displays the
+transaction plan.
 
 ```text
- Chroot only python                   3.15.3
- Chroot only ninja                    1.13.2
- Chroot only meson                    1.12.1
-        Host adwaita-icon-theme       51.0
+ Chroot only python                   3.15.3       Stored
+ Chroot only ninja                    1.13.2       Stored
+ Chroot only meson                    1.12.1       Stored
+        Host adwaita-icon-theme       51.0         Build
      Confirm Install adwaita-icon-theme? [y/N]
 ```
 
-| Target | Description |
-| --- | --- |
-| `Host` | Package files will be installed on the host |
-| `Chroot only` | Package is available inside the build environment and retained in the store |
+| Destination | Description |
+| :--- | :--- |
+| `Host` | Selected for installation on the host |
+| `Chroot only` | Available inside the build environment |
 
-Build dependencies remain isolated by default. Passing `-m` explicitly
-includes them in the host installation for the named package.
+| Action | Description |
+| :--- | :--- |
+| `Build` | No matching stored entry was identified during planning |
+| `Stored` | A potentially reusable store entry exists |
+| `Rebuild` | Cache restoration has been explicitly disabled |
+| `Unknown` | The store index could not be fully inspected |
+
+Cache availability is verified during execution. A stored package may
+still require rebuilding if its inputs have changed.
 
 ### Debugging
 
+By default, gpkg displays the last three lines of build output.
+
+Use `-v` to stream the complete output or `-d` to retain the temporary
+build environment when a transaction fails.
+
 ```bash
-sudo gpkg -dv python
-sudo less /var/log/gpkg/build.log
-sudo ls /var/lib/gpkg/store
+sudo gpkg -dv hello
 ```
 
-The `-v` option streams compilation output directly to the terminal.
-The `-d` option preserves the temporary build directory when a transaction
-fails. Private mounts are released when the build environment exits.
+| Path | Purpose |
+| :--- | :--- |
+| `/var/log/gpkg/build.log` | Latest build log |
+| `/var/log/gpkg/.sync.log` | Repository synchronization log |
+| `/var/tmp/gpkg.XXXXXX/` | Temporary transaction directory |
+| `/var/lib/gpkg/store/` | Persistent package artifacts |
 
-Failed package artifacts are also retained in the package store.
+```bash
+sudo less /var/log/gpkg/build.log
+sudo tail -f /var/log/gpkg/build.log
+```
 
 ---
 
@@ -330,14 +357,74 @@ the store and `/usr/bin/hello` on the host when selected for installation.
 any object files and logs left by the recipe. `out/` mirrors the staged
 installation tree.
 
-gpkg computes a SHA-256 digest over a sorted archive of all three directories
-with normalized timestamps and ownership. The terminal shows the first 12
-hexadecimal characters. The directory name uses all 64.
+### Content-addressed storage
 
-A change to a build artifact can produce a new entry even when the version
-and installed binary stay the same. `Reused` means gpkg found an identical
-entry **after** building. Completed entries are read-only by default.
-The host receives separate copies of the staged files.
+Each successful build receives a SHA-256 digest calculated from its
+source files, build artifacts, staged output and saved file permissions.
+
+The terminal displays the first 12 hexadecimal characters of the digest.
+The store directory uses the complete 64-character hash.
+
+Completed entries are read-only by default. Files selected for host
+installation are copied separately.
+
+Two builds of the same package version can produce different store
+entries when their contents differ.
+
+### Build cache
+
+gpkg maintains an index of reusable build outputs inside the package
+store.
+
+Cache validation accounts for recipe contents, source inputs, dependency
+outputs and build environment information.
+
+```text
+      Cached python                   69d234cb4ceb
+      Cached ninja                    a717c9c1470e
+      Stored meson                    0722f87fdfa3
+      Reused adwaita-icon-theme       4f5c21390b8c
+        Done Transaction completed successfully.
+```
+
+| Status | Description |
+| :--- | :--- |
+| `Cached` | A verified output was restored without compilation |
+| `Stored` | A new build was added to the store |
+| `Reused` | A completed build matched an existing store entry |
+| `Failed` | An incomplete build was retained for inspection |
+
+A clean build can still produce `Reused` when its resulting contents
+match an existing entry.
+
+### Retrying failed transactions
+
+Successful dependencies are stored individually as the transaction
+progresses.
+
+If Meson fails after Python and Ninja have successfully built, those
+completed dependencies remain available for subsequent attempts.
+
+```bash
+sudo gpkg meson
+```
+
+gpkg attempts to restore matching dependencies during the next
+transaction.
+
+Source downloads may still be required to validate cache inputs.
+Retrying a transaction does not resume a failed compiler process.
+
+### Store layout
+
+| Path | Purpose |
+| :--- | :--- |
+| `store/<hash>-<name>/` | Completed package |
+| `store/failed-<name>-<id>/` | Failed build |
+| `store/.keys/` | Build cache index |
+| `store/.retry/` | Dependency references for retries |
+| `store/.pending.*/` | Entries being published |
+| `store/.damaged-*/` | Quarantined damaged entries |
 
 ### Inspecting a failed build
 
@@ -353,7 +440,71 @@ while `build/` and `out/` are still empty. If compilation fails, look in
 `build/` for the compiler output and configuration logs.
 
 The store is root-only by default. Removing a package leaves its store
-entries intact. Budget space for build dependencies and failed attempts too.
+entries intact.
+
+---
+
+## Garbage Collection
+
+Build artifacts accumulate over time. gpkg provides a garbage collector
+to reclaim storage occupied by obsolete entries.
+
+### Preview
+
+```bash
+sudo gpkg -gn
+```
+
+```text
+     Collect failed-python-XfdcZlPj
+     Collect failed-rustc-a8Fj3kLm
+     Dry run Would free ~8.42 GiB.
+```
+
+### Collect
+
+```bash
+sudo gpkg -g
+```
+
+```text
+     Collect failed-python-XfdcZlPj
+     Collect failed-rustc-a8Fj3kLm
+     Confirm Remove listed entries? [y/N] y
+        Done Freed ~8.42 GiB.
+```
+
+### Unattended collection
+
+```bash
+sudo gpkg -gy
+```
+
+### Retention policy
+
+| Entry | Policy |
+| :--- | :--- |
+| Completed builds of installed packages | Keep |
+| Dependencies referenced by pending retries | Keep |
+| Most recently indexed build of other packages | Keep |
+| Superseded, unprotected builds | Collect |
+| Unindexed, unprotected builds | Collect |
+| Failed builds | Collect |
+| Abandoned pending entries | Collect |
+| Quarantined damaged entries | Collect |
+
+Garbage collection operates on the package store. It does not uninstall
+packages, remove the repository or delete the base chroot.
+
+Disk usage estimates account for allocated blocks and hard links.
+Filesystem snapshots and shared extents may affect the actual space
+reclaimed.
+
+Temporary build environments retained using `-d` are outside the store.
+
+> [!IMPORTANT]
+> Inspect failed builds before running garbage collection. Their retained
+> sources, intermediate objects and diagnostic files may be removed.
 
 ---
 
