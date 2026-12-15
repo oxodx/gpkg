@@ -145,6 +145,7 @@ jobs:
             libgtk-3-dev \
             libxml2-dev \
             libssl-dev \
+            libpsl-dev \
             libffi-dev \
             zlib1g-dev \
             libgirepository1.0-dev \
