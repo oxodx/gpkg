@@ -44,6 +44,7 @@ static volatile sig_atomic_t interrupted = 0;
 static int dry = 0;
 static int yes = 0;
 static int force = 0;
+static int cleanBuild = 0;
 static int verbose = 0;
 static int withMake = 0;
 static int debugBuild = 0;
@@ -709,7 +710,7 @@ static int plan(char *name) {
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
 
-    int rebuild = force && (i == transactionCount - 1);
+    int rebuild = cleanBuild && (i == transactionCount - 1);
 
     const char *action =
       rebuild ? "Rebuild" :
@@ -746,7 +747,7 @@ static int executePlan(void) {
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
     snprintf(spec[i], sizeof spec[i], "%.63s %d %.511s %.511s", p->name,
-             force && (i == transactionCount - 1), p->depends, p->makedepends);
+             cleanBuild && (i == transactionCount - 1), p->depends, p->makedepends);
     args[n++] = spec[i];
   }
   args[n] = NULL;
@@ -806,7 +807,7 @@ static int confirm(const char *action, char *name) {
 static int install(char *name) {
   if (installed(name) && !force) {
     printf(GREEN "   Installed" RESET
-      " %s already installed. Use -f to rebuild.\n", name);
+      " %s already installed. Use -f to retry or -cf for a clean rebuild.\n", name);
     return 0;
   }
 
@@ -814,7 +815,7 @@ static int install(char *name) {
 
   if (dry) return 0;
 
-  if (!confirm(force ? "Rebuild" : "Install", name)) {
+  if (!confirm(cleanBuild ? "Clean build" : force ? "Retry" : "Install", name)) {
     puts(YELLOW "   Cancelled" RESET
       " Transaction cancelled.");
     return 0;
@@ -949,10 +950,10 @@ static void usage(void) {
     " Skip confirmation prompts");
 
   puts(YELLOW "  -c, --clean           " RESET
-    " Clean rebuild of the named package only");
+    " Skip the target cache only (add -f if installed)");
 
   puts(YELLOW "  -f, --force           " RESET
-    " Rebuild the named package");
+    " Force a retry using valid cached outputs");
 
   puts(YELLOW "  -m, --with-makedepends" RESET
     " Install build tools on the host");
@@ -1032,6 +1033,8 @@ int main(int argc, char **argv) {
         break;
 
       case 'c':
+        cleanBuild = 1;
+        break;
       case 'f':
         force = 1;
         break;
@@ -1063,7 +1066,7 @@ int main(int argc, char **argv) {
   char *name = argv[optind];
 
   if (operation == 'g') {
-    if (name || refresh || force || tools ||
+    if (name || refresh || force || cleanBuild || tools ||
         verbose || debugBuild)
       goto invalid;
 
@@ -1116,7 +1119,7 @@ int main(int argc, char **argv) {
   if (name && operation != 's' && !validName(name))
     goto invalid;
 
-  if ((tools || force) &&
+  if ((tools || force || cleanBuild) &&
       (!name || (operation && operation != 'u')))
     goto invalid;
 
@@ -1219,10 +1222,12 @@ int main(int argc, char **argv) {
   }
 
   if (operation == 'u') {
-    int requestedForce = force;
+    int requestedForce = force, requestedClean = cleanBuild;
+    cleanBuild = 0;
     force = 0;
     int rc = updatePackages(NULL);
     force = requestedForce;
+    cleanBuild = requestedClean;
     if (rc != 0 || interrupted)
       return 1;
 
