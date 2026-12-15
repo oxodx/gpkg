@@ -288,7 +288,7 @@ static int syncRepo(void) {
 static int ensureRepo(void) {
   if (access(PORTS, R_OK | X_OK) == 0) return 0;
   if (geteuid() != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m package database unavailable; run gpkg sync as root\n");
+    fprintf(stderr, "\033[1;31m       Error\033[0m package database unavailable; run gpkg update as root\n");
     return -1;
   }
   return syncRepo();
@@ -804,8 +804,6 @@ static const struct {
   {"ui",   "install"},
   {"r",    "remove"},
   {"s",    "search"},
-  {"sy",   "sync"},
-  {"l",    "list"},
   {"li",   "installed"},
   {"h",    "--help"},
   {"help", "--help"},
@@ -830,8 +828,7 @@ int main(int argc, char **argv) {
   resolveAlias(argc, argv);
 
   if (argc > 1 &&
-      (strcmp(argv[1], "sync") == 0 ||
-       strcmp(argv[1], "install") == 0 ||
+      (strcmp(argv[1], "install") == 0 ||
        strcmp(argv[1], "remove") == 0 ||
        strcmp(argv[1], "update") == 0) &&
       geteuid() != 0) {
@@ -840,7 +837,7 @@ int main(int argc, char **argv) {
   }
 
   if (argc > 1 && (!strcmp(argv[1], "install") ||
-      !strcmp(argv[1], "remove") || !strcmp(argv[1], "sync") ||
+      !strcmp(argv[1], "remove") ||
       !strcmp(argv[1], "update"))) {
     if (lockDatabase() != 0) return 1;
   }
@@ -867,10 +864,6 @@ int main(int argc, char **argv) {
     return updatePackages(argc == 3 ? argv[2] : NULL) != 0;
   if (argc == 2 && strcmp(argv[1], "search") == 0)
     return listPackages(0, NULL) != 0;
-  if (argc == 2 && strcmp(argv[1], "sync") == 0)
-    return syncRepo() != 0;
-  if (argc == 2 && strcmp(argv[1], "list") == 0)
-    return listPackages(0, NULL) != 0;
   if (argc == 2 && strcmp(argv[1], "installed") == 0)
     return listPackages(1, NULL) != 0;
   if (argc == 3 && strcmp(argv[1], "search") == 0)
@@ -882,7 +875,6 @@ int main(int argc, char **argv) {
     char *name = NULL;
     for (int i = 2; i < argc; ++i) {
       if (!strcmp(argv[i], "--with-makedepends")) withMake = 1;
-      else if (!strcmp(argv[i], "--clean")) continue;
       else if (!name && argv[i][0] != '-') name = argv[i];
       else return 1;
     }
@@ -923,18 +915,15 @@ int main(int argc, char **argv) {
   puts("  gpkg <command> [options]\n");
   puts("\033[1mCommands\033[0m");
   puts(GREEN "  i,  install <pkg>     " RESET " Build and install a package");
-  puts(GREEN "  u,  update [pkg]      " RESET " Update installed packages");
+  puts(GREEN "  u,  update [pkg]      " RESET " Synchronize and update packages");
   puts(GREEN "  ui <pkg>              " RESET " Update system and install a package");
   puts(GREEN "  r,  remove <pkg>      " RESET " Remove an installed package");
-  puts(GREEN "  s,  search [query]    " RESET " Search available packages");
-  puts(GREEN "  sy, sync              " RESET " Synchronize package database");
-  puts(GREEN "  l,  list              " RESET " List available packages");
+  puts(GREEN "  s,  search [query]    " RESET " Search or list available packages");
   puts(GREEN "  li, installed         " RESET " List installed packages");
   puts(GREEN "      info <pkg>        " RESET " Display package information");
   puts(GREEN "  h,  --help            " RESET " Display this help menu");
 
   puts("\n\033[1mOptions\033[0m");
-  puts(YELLOW "      --clean           " RESET " Start a clean build");
   puts(YELLOW "      --debug           " RESET " Preserve failed build environments");
   puts(YELLOW "      --with-makedepends" RESET " Install build dependencies on host");
 
