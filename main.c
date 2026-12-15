@@ -649,6 +649,11 @@ static int executePlan(void) {
   mkdir("/var/log/gpkg", 0755);
   unlink("/var/log/gpkg/build.log");
   int result = run(NULL, args, "/var/log/gpkg/build.log");
+  char *save[] = {HELPER, "--store", root, NULL};
+  if (run(NULL, save, NULL) != 0) {
+    fprintf(stderr, "Store failed or interrupted. Build retained at %s\n", root);
+    return -1;
+  }
   if (result) fprintf(stderr, "Chroot build failed. Check " DB "/.base and namespace support.\n");
   for (int i = 0; !result && i < transactionCount; ++i) {
     if (interrupted) { result = -1; break; }

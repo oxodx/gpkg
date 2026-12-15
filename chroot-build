@@ -2,6 +2,36 @@
 # Called under unshare with private mounts and a fresh PID namespace.
 set -euo pipefail
 umask 022
+if [[ ${1:-} == --store ]]; then
+    store=/var/lib/gpkg/store
+    install -d -m 0700 "$store"
+    [[ -d $2/root/gpkg ]] || exit 0
+    cd "$2/root/gpkg" || exit 1
+    for p in *; do
+        [[ -d $p && -d $p/src && -d $p/build && -d $p/pkg ]] || continue
+        tmp=$(mktemp -d "$store/.pending.XXXXXXXX")
+        cp -a --reflink=auto "$p/src" "$p/build" "$tmp/"
+        cp -a --reflink=auto "$p/pkg" "$tmp/out"
+        if [[ ! -f $p/.complete ]]; then
+            dest="$store/failed-$p-${tmp##*.}"
+        else
+            chown -hR 0:0 "$tmp"
+            chmod -R a-w "$tmp"
+            sum=$(LC_ALL=C tar -C "$tmp" --sort=name --mtime=@0 --numeric-owner \
+                --format=gnu --hard-dereference -cf - src build out | sha256sum)
+            dest="$store/${sum%% *}-$p"
+            if [[ -d $dest ]]; then
+                chmod -R u+w "$tmp"
+                rm -rf -- "$tmp"
+                echo "Reused $dest"
+                continue
+            fi
+        fi
+        mv -T -- "$tmp" "$dest"
+        echo "Stored $dest"
+    done
+    exit 0
+fi
 base=/var/lib/gpkg/.base
 if [[ ${1:-} == --init ]]; then
     [[ -x $base/bin/bash || -f $base/.overlay ]] && exit 0
@@ -52,14 +82,14 @@ mkdir -m 1777 "$root/dev/shm"
 for package in "$@"; do
     echo "Building $package in chroot"
     work="$root/gpkg/$package"
-    mkdir "$work" "$work"/{src,pkg,home}
+    mkdir "$work" "$work"/{src,build,pkg,home}
     cp -a "/var/lib/gpkg/repo/packages/$package" "$work/recipe"
     chmod -R a+rX "$work/recipe"
-    chown 65534:65534 "$work"/{src,pkg,home}
+    chown 65534:65534 "$work"/{src,build,pkg,home}
     chroot --userspec=65534:65534 --groups=65534 "$root" /bin/bash -es -- "$package" <<'BUILD'
 set -Eeo pipefail
 dir=/gpkg/$1
-export SRC=$dir/src PKG=$dir/pkg HOME=$dir/home
+export SRC=$dir/build PKG=$dir/pkg HOME=$dir/home
 build_error() {
     local status=$?
     trap - ERR
@@ -78,11 +108,12 @@ for url in "${source[@]}"; do
     file=${url##*/}
     [[ -n $file && $file != . && $file != .. ]] || exit 1
     if [[ $url == *://* ]]; then
-        curl -fsSL --retry 5 -o "$file" -- "$url"
+        curl -fsSL --retry 5 -o "$dir/src/$file" -- "$url"
     else
         [[ $url != */* ]] || exit 1
-        cp -- "$dir/recipe/$url" .
+        cp -- "$dir/recipe/$url" "$dir/src/$file"
     fi
+    cp --reflink=auto -- "$dir/src/$file" "./$file"
     case $file in
         *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.txz|*.tbz2)
             tar -xf "$file" ;;
@@ -97,6 +128,6 @@ BUILD
             if command -v ldconfig >/dev/null; then ldconfig; fi
         ' bash "$package"
     fi
-    rm -rf -- "$work/src" "$work/home"
+    touch "$work/.complete"
     chmod 0700 "$work"
 done
