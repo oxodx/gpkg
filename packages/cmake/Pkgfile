@@ -1,0 +1,23 @@
+name=cmake
+version=4.4.2
+source="https://cmake.org/files/v4.4/$name-$version.tar.gz"
+depends=(curl)
+makedepends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  sed -i '/"lib64"/s/64//' Modules/GNUInstallDirs.cmak
+
+  ./configure --prefix=/usr \
+      --system-libs \
+      --mandir=/share/man \
+      --no-system-jsoncpp \
+      --no-system-cppdap \
+      --no-system-librhash \
+      --docdir="$PKG/share/doc/$name-$version"
+  
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
