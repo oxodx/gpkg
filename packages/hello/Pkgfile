@@ -1,6 +1,7 @@
 name=hello
 version=2.12.3
-source="https://ftp.gnu.org/gnu/hello/hello-${version}.tar.gz"
+source=("https://ftp.gnu.org/gnu/$name/$name-$version.tar.gz")
+sha256=("DV9gFUOC/uELEUocNOeF2LH0kgc64tOm97FHaHs2aqA=")
 depends=()
 makedepends=()
 
