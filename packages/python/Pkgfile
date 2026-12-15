@@ -5,7 +5,7 @@ depends=()
 makedepends=()
 
 build() {
-  cd "$SRC/$name-$version"
+  cd "$SRC/Python-$version"
 
   ./configure --prefix=/usr \
       --enable-shared \
