@@ -84,7 +84,7 @@ into a single argument.
 | --- | --- | --- |
 | | | Install the specified package |
 | `-S` | `--sync` | Synchronize the package database |
-| `-u` | `--update` | Update installed packages |
+| `-u` | `--update` | Upgrade installed packages using local recipes |
 | `-r` | `--remove` | Remove an installed package |
 | `-s` | `--search` | Search or list available packages |
 | `-l` | `--installed` | List installed packages |
@@ -156,22 +156,54 @@ sudo gpkg -dv firefox
 
 ### Synchronization
 
-Repository synchronization and package upgrades are independent
-operations.
+Repository synchronization is explicit. gpkg uses the locally available
+package database for all operations unless `-S` is specified.
+
+The package database resides in `/var/lib/gpkg/repo`.
 
 | Command | Behavior |
 | --- | --- |
 | `gpkg -S` | Synchronize the package database |
-| `gpkg -u` | Upgrade using the local package database |
+| `gpkg -u` | Upgrade using local recipes |
 | `gpkg -Su` | Synchronize and upgrade |
 | `gpkg -Suy` | Synchronize and upgrade without confirmation |
+| `gpkg firefox` | Install using local recipes |
 | `gpkg -S firefox` | Synchronize and install Firefox |
 | `gpkg -u firefox` | Upgrade and install Firefox using local recipes |
+| `gpkg -Su firefox` | Synchronize, upgrade and install Firefox |
+| `gpkg -un` | Preview available upgrades |
+| `gpkg -Sun` | Preview upgrades without synchronizing or modifying the system |
 
-Use `-S` explicitly to refresh the package database. Upgrades use
-locally available recipes unless synchronization is requested.
+On a fresh installation, initialize the package database with:
 
-Dry runs never synchronize repositories or modify the system.
+```bash
+sudo gpkg -S
+```
+
+Subsequent installations, upgrades and searches use the existing
+database without automatically refreshing it.
+
+```bash
+# Refresh repository metadata
+sudo gpkg -S
+
+# Inspect available upgrades
+gpkg -un
+
+# Perform upgrades
+sudo gpkg -u
+```
+
+Alternatively, combine synchronization and upgrades into a single
+operation:
+
+```bash
+sudo gpkg -Su
+```
+
+Installing packages may still require network access to download
+upstream sources. Repository synchronization and source fetching
+are independent operations.
 
 ### Transactions
 
