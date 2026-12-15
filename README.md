@@ -52,64 +52,153 @@ With the default prefix, Make installs `/usr/bin/gpkg` and
 ### First build
 
 ```bash
-sudo gpkg u
-gpkg info hello
-sudo gpkg i hello
+sudo gpkg -S
+gpkg -Q hello
+gpkg -n hello
+sudo gpkg hello
 hello
 ```
 
-The first update clones the recipe repository into `/var/lib/gpkg/repo`.
-Later updates refresh that checkout and check installed versions. Changes
-to recipes in your development checkout won't automatically appear there.
+The first synchronization clones the package repository into
+`/var/lib/gpkg/repo`. Subsequent synchronizations refresh the existing
+checkout.
+
+Packages are built inside an isolated chroot and stored under
+`/var/lib/gpkg/store`. Only the requested package and its missing runtime
+dependencies are installed on the host by default.
 
 ---
 
 ## Usage
 
 ```text
-gpkg <command> [options] [package]
+gpkg [options] [package]
 ```
 
-| Command | Shorthand | Action |
-| --- | --- | --- |
-| `gpkg search [query]` | `gpkg s [query]` | Search by name or list all available packages |
-| `gpkg info <pkg>` | — | Show recipe metadata and the installed version |
-| `gpkg installed` | `gpkg li` | List installed packages |
-| `sudo gpkg install <pkg>` | `sudo gpkg i <pkg>` | Build and install one package |
-| `sudo gpkg update [pkg]` | `sudo gpkg u [pkg]` | Refresh recipes and check one or all installed packages for upgrades |
-| `sudo gpkg ui <pkg>` | — | Run a full update, then install the package if missing |
-| `sudo gpkg remove <pkg>` | `sudo gpkg r <pkg>` | Remove the installed files tracked by gpkg |
-| `gpkg --help` | `gpkg h` | Show commands and options |
+Installation is the default operation. Short options can be combined
+into a single argument.
 
-### Reading a transaction
+### Operations
+
+| Short | Long | Description |
+| --- | --- | --- |
+| | | Install the specified package |
+| `-S` | `--sync` | Synchronize the package database |
+| `-u` | `--update` | Update installed packages |
+| `-r` | `--remove` | Remove an installed package |
+| `-s` | `--search` | Search or list available packages |
+| `-l` | `--installed` | List installed packages |
+| `-Q` | `--info` | Show package information |
+| `-h` | `--help` | Display available operations and options |
+
+### Options
+
+| Short | Long | Description |
+| --- | --- | --- |
+| `-d` | `--debug` | Preserve failed build environments |
+| `-f` | `--force` | Force recompilation of the named package |
+| `-m` | `--with-makedepends` | Install build dependencies on the host |
+| `-n` | `--dry-run` | Preview changes using cached recipes |
+| `-v` | `--verbose` | Stream full build output |
+| `-y` | `--yes` | Automatically accept confirmation prompts |
+
+### Examples
+
+```bash
+# Synchronize the package database
+sudo gpkg -S
+
+# Synchronize and upgrade the system
+sudo gpkg -Su
+
+# Perform an unattended system upgrade
+sudo gpkg -Suy
+
+# Install a package
+sudo gpkg firefox
+
+# Synchronize before installing
+sudo gpkg -S firefox
+
+# Upgrade the system and install a package
+sudo gpkg -Su firefox
+
+# Force recompilation
+sudo gpkg -f firefox
+
+# Install build dependencies on the host
+sudo gpkg -m firefox
+
+# Remove a package
+sudo gpkg -r firefox
+
+# Search available packages
+gpkg -s firefox
+
+# List all available packages
+gpkg -s
+
+# List installed packages
+gpkg -l
+
+# Display package information
+gpkg -Q firefox
+
+# Preview an installation
+gpkg -n firefox
+
+# Preview available upgrades
+gpkg -un
+
+# Debug an installation with verbose output
+sudo gpkg -dv firefox
+```
+
+### Synchronization
+
+`-S` refreshes the local package repository without upgrading installed
+packages. Supplying a package name installs it after synchronization.
+
+`-u` performs a system upgrade and already includes synchronization.
+Combining `-Su` performs a single synchronization followed by the upgrade.
+
+Dry runs use the existing local repository and never refresh it, acquire
+the transaction lock or execute a build.
+
+### Transactions
+
+Before installation, gpkg resolves runtime and build dependencies and
+displays the resulting transaction.
 
 ```text
  Chroot only python                   3.15.3
  Chroot only ninja                    1.13.2
  Chroot only meson                    1.12.1
         Host adwaita-icon-theme       51.0
-     Confirm Upgrade adwaita-icon-theme from 50.0 to 51.0? [Y/n]
+     Confirm Install adwaita-icon-theme? [y/N]
 ```
 
-`Host` means gpkg will copy staged files onto your system.
-`Chroot only` means this transaction uses the package inside the build
-environment and saves its artifacts in the store. A dependency already
-installed on the host can also appear here when gpkg rebuilds it for the chroot.
+| Target | Description |
+| --- | --- |
+| `Host` | Package files will be installed on the host |
+| `Chroot only` | Package is available inside the build environment and retained in the store |
 
-### Flags
+Build dependencies remain isolated by default. Passing `-m` explicitly
+includes them in the host installation for the named package.
+
+### Debugging
 
 ```bash
-sudo gpkg i --debug hello
-sudo gpkg u --debug
-sudo gpkg i --with-makedepends adwaita-icon-theme
+sudo gpkg -dv python
+sudo less /var/log/gpkg/build.log
+sudo ls /var/lib/gpkg/store
 ```
 
-- `--debug` keeps the temporary build directory after a failed transaction
-  and prints its path. The private mounts disappear when the helper exits.
-- `--with-makedepends` also installs missing build dependencies on the host.
-  With `ui`, it applies only to the install step.
+The `-v` option streams compilation output directly to the terminal.
+The `-d` option preserves the temporary build directory when a transaction
+fails. Private mounts are released when the build environment exits.
 
-Running `gpkg i` on an installed package prompts before recompiling it.
+Failed package artifacts are also retained in the package store.
 
 ---
 
