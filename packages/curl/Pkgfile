@@ -21,5 +21,6 @@ build() {
       -name \*.1 -o \
       -name \*.3 -o \
       -name CMakeLists.txt \) -delete
+  mkdir -pv "$PKG/usr/share/doc"
   cp -v -R docs -T "$PKG/usr/share/doc/$name-$version"
 }
