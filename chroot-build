@@ -120,7 +120,16 @@ for url in "${source[@]}"; do
     file=${url##*/}
     [[ -n $file && $file != . && $file != .. ]] || exit 1
     if [[ $url == *://* ]]; then
-        curl -fsSL --retry 5 -o "$dir/src/$file" -- "$url"
+        curl -fsSL \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            --connect-timeout 30 \
+            --speed-limit 1024 \
+            --speed-time 60 \
+            -o "$dir/src/$file.part" \
+            -- "$url"
+        mv -- "$dir/src/$file.part" "$dir/src/$file"
     else
         [[ $url != */* ]] || exit 1
         cp -- "$dir/recipe/$url" "$dir/src/$file"
