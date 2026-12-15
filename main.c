@@ -927,7 +927,7 @@ static int updatePackages(char *name) {
 
 
 static void usage(void) {
-  puts(GREEN "gpkg" RESET " [options] [package]\n");
+  puts(GREEN "gpkg" RESET " [options] [package ...]\n");
 
   puts("\033[1mOperations\033[0m");
 
@@ -1120,7 +1120,7 @@ int main(int argc, char **argv) {
   }
 
 
-  if (argc - optind > 1)
+  if (argc - optind > 1 && operation && operation != 'u')
     goto invalid;
 
   if (!name && ((!operation && !refresh) ||
@@ -1130,8 +1130,9 @@ int main(int argc, char **argv) {
   if (name && operation == 'l')
     goto invalid;
 
-  if (name && operation != 's' && !validName(name))
-    goto invalid;
+  for (int i = optind; i < argc; ++i)
+    if (operation != 's' && !validName(argv[i]))
+      goto invalid;
 
   if ((tools || force || cleanBuild) &&
       (!name || (operation && operation != 'u')))
@@ -1257,7 +1258,40 @@ int main(int argc, char **argv) {
    */
   withMake = tools;
 
-  return install(name) != 0;
+  int count = 0;
+  char **targets = argv + optind;
+
+  // Preserve argument order and remove duplicate targets.
+  for (int i = optind; i < argc; ++i) {
+    int j = 0;
+
+    while (j < count && strcmp(targets[j], argv[i]))
+      ++j;
+
+    if (j == count)
+      targets[count++] = argv[i];
+  }
+
+  // Validate dependency trees before installation.
+  if (count > 1) {
+    for (int i = 0; i < count; ++i) {
+      if (!force && installed(targets[i]))
+        continue;
+
+      transactionCount = visitingCount = 0;
+
+      if (interrupted || resolve(targets[i]))
+        return 1;
+    }
+  }
+
+  // Process each explicitly requested package.
+  for (int i = 0; i < count; ++i) {
+    if (interrupted || install(targets[i]) != 0)
+      return 1;
+  }
+
+  return interrupted != 0;
 
 invalid:
   fprintf(stderr, RED "       Error" RESET
