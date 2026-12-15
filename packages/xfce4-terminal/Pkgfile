@@ -1,0 +1,23 @@
+name=xfce4-terminal
+version=1.2.0
+source="https://archive.xfce.org/src/apps/$name/1.2/$name-$version.tar.xz"
+depends=(libxfce4ui vte)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  sed -e '570i #ifdef HAVE_GTK_LAYER_SHELL' \
+      -e '574a #endif'                      \
+      -i  terminal/terminal-window-dropdown.c
+
+  mkdir build || true
+  cd build
+
+  meson setup .. --prefix=/usr \
+      --buildtype=release
+
+  ninja -j"$(nproc)"
+  
+  DESTDIR="$PKG" ninja install
+}
+
