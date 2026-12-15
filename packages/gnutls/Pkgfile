@@ -1,7 +1,7 @@
 name=gnutls
 version=3.8.13
 source="https://www.gnupg.org/ftp/gcrypt/$name/v3.8/$name-$version.tar.xz"
-depends=()
+depends=(nettle)
 
 build() {
   cd "$SRC/$name-$version"
