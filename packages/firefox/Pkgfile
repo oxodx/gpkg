@@ -11,7 +11,7 @@ sha256=(
   "SKIP"
 )
 depends=()
-makedepends=()
+makedepends=(rustc)
 
 build() {
   cd "$SRC/$name-$version"
