@@ -822,6 +822,9 @@ static void usage(void) {
   puts(GREEN "      (default)         " RESET
     " Install a package");
 
+  puts(GREEN "  -S, --sync            " RESET
+    " Synchronize package database");
+
   puts(GREEN "  -u, --update          " RESET
     " Update all, then install optional package");
 
@@ -863,7 +866,10 @@ static void usage(void) {
   puts("\n\033[1mExamples\033[0m");
 
   puts("  gpkg firefox");
-  puts("  gpkg -uy");
+  puts("  gpkg -S");
+  puts("  gpkg -Su");
+  puts("  gpkg -Suy");
+  puts("  gpkg -S firefox");
   puts("  gpkg -u firefox");
   puts("  gpkg -fy ninja");
   puts("  gpkg -s python");
@@ -873,6 +879,7 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
   static const struct option options[] = {
+    {"sync",             no_argument, NULL, 'S'},
     {"update",           no_argument, NULL, 'u'},
     {"remove",           no_argument, NULL, 'r'},
     {"search",           no_argument, NULL, 's'},
@@ -888,6 +895,7 @@ int main(int argc, char **argv) {
     {NULL, 0, NULL, 0}
   };
 
+  int refresh = 0;
   int operation = 0;
   int option;
   int tools = 0;
@@ -898,10 +906,14 @@ int main(int argc, char **argv) {
   }
 
   while ((option = getopt_long(
-      argc, argv, "urslQnyfmdvh",
+      argc, argv, "SurslQnyfmdvh",
       options, NULL)) != -1) {
 
     switch (option) {
+      case 'S':
+        refresh = 1;
+        break;
+
       case 'h':
         usage();
         return 0;
@@ -944,10 +956,17 @@ int main(int argc, char **argv) {
 
   char *name = argv[optind];
 
+  if (refresh && operation && operation != 'u') {
+    fprintf(stderr, RED "       Error" RESET
+      " Cannot combine --sync with this operation.\n");
+    return 2;
+  }
+
+
   if (argc - optind > 1)
     goto invalid;
 
-  if (!name && (!operation ||
+  if (!name && ((!operation && !refresh) ||
       operation == 'Q' || operation == 'r'))
     goto invalid;
 
@@ -996,6 +1015,12 @@ int main(int argc, char **argv) {
    * lock, refresh repositories or execute builds.
    */
   if (dry) {
+    if (refresh && !operation && !name) {
+      puts(YELLOW "     Dry run" RESET
+        " Would synchronize package database.");
+      return 0;
+    }
+
     puts(YELLOW "     Dry run" RESET
       " No changes or repository refresh.");
 
@@ -1042,6 +1067,17 @@ int main(int argc, char **argv) {
   /*
    * Full system update
    */
+  if (refresh && operation != 'u') {
+    if (!dry && (syncRepo() != 0 || interrupted))
+      return 1;
+
+    if (!name) {
+      puts(GREEN "        Done" RESET
+        " Package database synchronized.");
+      return 0;
+    }
+  }
+
   if (operation == 'u') {
     if (updatePackages(NULL) != 0 || interrupted)
       return 1;
