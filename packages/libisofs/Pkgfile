@@ -1,7 +1,7 @@
 name=libisofs
-version=1.5.8.pl02
-source="https://files.libburnia-project.org/releases/$name-$version.tar.gz"
-depends=(nettle)
+version=1.5.8
+source="https://files.libburnia-project.org/releases/$name-$version.pl02.tar.gz"
+depends=()
 
 build() {
   cd "$SRC/$name-$version"
