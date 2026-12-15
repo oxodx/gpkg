@@ -292,12 +292,13 @@ static int syncRepo(void) {
 }
 
 static int ensureRepo(void) {
-  if (access(PORTS, R_OK | X_OK) == 0) return 0;
-  if (geteuid() != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m package database unavailable; run gpkg -u as root\n");
-    return -1;
-  }
-  return syncRepo();
+  if (access(PORTS, R_OK | X_OK) == 0)
+    return 0;
+
+  fprintf(stderr, RED "       Error" RESET
+    " Package database unavailable. Run gpkg -S first.\n");
+
+  return -1;
 }
 
 static int listPackages(int local, const char *query) {
@@ -792,7 +793,11 @@ static int updateOne(char *name, int explicit) {
 }
 
 static int updatePackages(char *name) {
-  if (!dry && syncRepo() != 0) return -1;
+  if (access(PORTS, R_OK | X_OK) != 0) {
+    fprintf(stderr, RED "       Error" RESET
+      " Package database unavailable. Run gpkg -S first.\n");
+    return -1;
+  }
   if (name) return updateOne(name, 1);
   puts(GREEN "       Check" RESET " Checking installed packages...");
   DIR *dir = opendir(DB);
@@ -826,7 +831,7 @@ static void usage(void) {
     " Synchronize package database");
 
   puts(GREEN "  -u, --update          " RESET
-    " Update all, then install optional package");
+    " Upgrade packages using local database");
 
   puts(GREEN "  -r, --remove          " RESET
     " Remove a package");
@@ -1067,11 +1072,11 @@ int main(int argc, char **argv) {
   /*
    * Full system update
    */
-  if (refresh && operation != 'u') {
+  if (refresh) {
     if (!dry && (syncRepo() != 0 || interrupted))
       return 1;
 
-    if (!name) {
+    if (!name && !operation) {
       puts(GREEN "        Done" RESET
         " Package database synchronized.");
       return 0;

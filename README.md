@@ -156,14 +156,22 @@ sudo gpkg -dv firefox
 
 ### Synchronization
 
-`-S` refreshes the local package repository without upgrading installed
-packages. Supplying a package name installs it after synchronization.
+Repository synchronization and package upgrades are independent
+operations.
 
-`-u` performs a system upgrade and already includes synchronization.
-Combining `-Su` performs a single synchronization followed by the upgrade.
+| Command | Behavior |
+| --- | --- |
+| `gpkg -S` | Synchronize the package database |
+| `gpkg -u` | Upgrade using the local package database |
+| `gpkg -Su` | Synchronize and upgrade |
+| `gpkg -Suy` | Synchronize and upgrade without confirmation |
+| `gpkg -S firefox` | Synchronize and install Firefox |
+| `gpkg -u firefox` | Upgrade and install Firefox using local recipes |
 
-Dry runs use the existing local repository and never refresh it, acquire
-the transaction lock or execute a build.
+Use `-S` explicitly to refresh the package database. Upgrades use
+locally available recipes unless synchronization is requested.
+
+Dry runs never synchronize repositories or modify the system.
 
 ### Transactions
 
