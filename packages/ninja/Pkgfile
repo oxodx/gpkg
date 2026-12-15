@@ -1,0 +1,15 @@
+name=ninja
+version=1.13.2
+source="https://github.com/ninja-build/$name/archive/refs/tags/v$version.tar.gz"
+depends=(python)
+makedepends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  python3 configure.py --bootstrap --verbose
+  
+  install -vm755 ninja "$PKG/usr/bin"
+  install -vDm644 misc/bash-completion "$PKG/usr/share/bash-completion/completions/ninja"
+  install -vDm644 misc/zsh-completion "$PKG/usr/share/zsh/site-functions/_ninja"
+}
