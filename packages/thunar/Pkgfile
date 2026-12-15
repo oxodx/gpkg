@@ -1,5 +1,5 @@
 name=thunar
-version=4.20.9
+version=4.20.11
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
 depends=(exo)
 
@@ -8,7 +8,7 @@ build() {
 
   ./configure --prefix=/usr \
       --sysconfdir=/etc \
-      --docdir=/usr/share/doc/thunar-4.20.9
+      --docdir=/usr/share/doc/thunar-4.20.11
 
   make -j$(nproc)
 
