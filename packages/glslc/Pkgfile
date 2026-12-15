@@ -1,5 +1,5 @@
 name=glslc
-version=2026.3
+version=2026.4
 source="https://github.com/google/shaderc/archive/v$version/shaderc-$version.tar.gz"
 depends=()
 
