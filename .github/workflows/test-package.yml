@@ -263,6 +263,8 @@ jobs:
           persist-credentials: false
 
       - name: Apply proposed package update
+        env:
+          CHECKSUM_DRAFT: "1"
         run: python3 .github/updates.py --apply
 
       - name: Create pull request

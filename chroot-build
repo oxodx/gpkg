@@ -338,7 +338,7 @@ for i in "${!urls[@]}"; do
         esac
     elif [[ $url == *://* ]]; then
         echo "Downloading $file"
-        curl -fsSL \
+        LD_LIBRARY_PATH=/usr/lib:/usr/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} /usr/bin/curl -fsSL \
             --retry 5 \
             --retry-all-errors \
             --retry-delay 3 \

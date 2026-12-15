@@ -117,7 +117,7 @@ def rewrite(text, item):
     if (
         "archive.xfce.org/" in text
         or "download.gnome.org/" in text
-        or name == "gnutls"
+        or name in ("gnutls", "cmake")
     ):
         def series(version):
             return ".".join(version.split(".")[:2])
@@ -252,35 +252,155 @@ def candidate(name, old, versions):
     return item
 
 
+import hashlib
+import shlex
+import tempfile
+
+from string import Template
+
+
+def field(text, key):
+    return re.search(
+        r"^" + key + r"=(\([^)]*\)|[^\n]+)[ \t]*$",
+        text,
+        re.M
+    )
+
+
+def words(m):
+    v = m[1].strip()
+
+    return shlex.split(
+        v[1:-1] if v.startswith("(") else v,
+        comments=True
+    )
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def checksum(url, folder):
+    if url.startswith(("https://", "http://")):
+        url = url.replace("http://", "https://", 1)
+
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "archive"
+
+            subprocess.run([
+                "curl",
+                "-qfsSL",
+                "--proto", "=https",
+                "--retry", "2",
+                "--max-time", "300",
+                "--globoff",
+                "-o", str(f),
+                "--", url
+            ], check=True)
+
+            if not f.stat().st_size:
+                raise ValueError("Empty download")
+
+            return digest(f)
+
+    if "/" in url or (folder / url).is_symlink():
+        raise ValueError("Unsupported source")
+
+    return digest(folder / url)
+
+
 def check_source(text, item):
-    url = re.search(
-        r'https?://[^"\s)]+',
-        text
-    )[0]
+    try:
+        folder = Path("packages") / item["name"]
 
-    for key in ("name", "version"):
-        value = item["name" if key == "name" else "new"]
-
-        url = url.replace("${" + key + "}", value)
-        url = url.replace("$" + key, value)
-
-    url = url.replace("http://", "https://", 1)
-
-    result = subprocess.run([
-        "curl",
-        "-fsIL",
-        "--proto", "=https",
-        "--max-time", "15",
-        "-o", "/dev/null",
-        url
-    ])
-
-    if result.returncode:
-        item["review"] = True
-        item["note"] += (
-            " Could not verify the archive with HTTP HEAD."
-            " Check the URL manually."
+        previous = words(
+            field((folder / "Pkgfile").read_text(), "source")
         )
+
+        urls = words(field(text, "source"))
+        m = field(text, "sha256")
+
+        old = words(m) if m else [None] * len(urls)
+
+        if not urls or len(old) != len(urls):
+            raise ValueError("Source/checksum count mismatch")
+
+        sums = []
+
+        for raw, pin in zip(urls, old):
+            if pin == "SKIP":
+                sums.append(pin)
+                continue
+
+            url = Template(raw).substitute(
+                name=item["name"],
+                version=item["new"]
+            )
+
+            old_url = Template(previous[len(sums)]).substitute(
+                name=item["name"],
+                version=item["old"]
+            )
+
+            if pin and url == old_url:
+                sums.append(pin.lower())
+                continue
+
+            print(f"Calculating SHA-256 for {url}")
+
+            value = checksum(url, folder)
+
+            print(f"SHA-256: {value}")
+
+            sums.append(value)
+
+        item["sums"] = sums
+
+    except Exception as exc:
+        print(
+            f"::warning::{item['name']} checksum failure: {exc}"
+        )
+
+        item["review"] = True
+        item["checksum_error"] = True
+
+        item["note"] += (
+            " Checksum refresh failed."
+            " Verify manually before merging."
+        )
+
+
+def apply_sums(text, item):
+    if "sums" not in item:
+        if (
+            item.get("checksum_error")
+            and os.environ.get("CHECKSUM_DRAFT") == "1"
+        ):
+            return text
+
+        raise ValueError("Missing checksums")
+
+    values = item["sums"]
+
+    if not values or not all(
+        re.fullmatch(r"SKIP|[a-f0-9]{64}", v)
+        for v in values
+    ):
+        raise ValueError("Invalid checksums")
+
+    line = "sha256=(" + " ".join(
+        map(json.dumps, values)
+    ) + ")"
+
+    m = field(text, "sha256")
+
+    if m:
+        return text[:m.start()] + line + text[m.end():]
+
+    i = field(text, "source").end()
+
+    return text[:i] + "\n" + line + text[i:]
 
 
 def scan():
@@ -371,7 +491,7 @@ if __name__ == "__main__":
         path = Path("packages") / item["name"] / "Pkgfile"
 
         path.write_text(
-            rewrite(path.read_text(), item)
+            apply_sums(rewrite(path.read_text(), item), item)
         )
     else:
         scan()
