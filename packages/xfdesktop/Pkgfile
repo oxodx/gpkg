@@ -1,5 +1,5 @@
 name=xfdesktop
-version=4.20.2
+version=4.20.3
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
 depends=(exo libxfce4windowing)
 
