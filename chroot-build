@@ -2,12 +2,42 @@
 # Called under unshare with private mounts and a fresh PID namespace.
 set -euo pipefail
 umask 022
+base=/var/lib/gpkg/.base
+if [[ ${1:-} == --init ]]; then
+    [[ -x $base/bin/bash || -f $base/.overlay ]] && exit 0
+    mkdir -p "$base"
+    [[ -z $(ls -A "$base") ]] || { echo "Incomplete base at $base" >&2; exit 1; }
+    mkdir -p "$base"/{etc,run,var/tmp,root,home,tmp,dev,proc}
+    printf 'root:x:0:0:root:/root:/bin/bash\nnobody:x:65534:65534:builder:/tmp:/bin/bash\n' > "$base/etc/passwd"
+    printf 'root:x:0:\nnobody:x:65534:\n' > "$base/etc/group"
+    touch "$base/.overlay"
+    exit 0
+fi
 root=$1/root
 mkdir "$root"
 shift
-base=/var/lib/gpkg/.base
-[[ -x $base/bin/bash ]] || { echo "Missing build root at $base (see CHROOT.md)" >&2; exit 1; }
 cp -a --reflink=auto "$base/." "$root/"
+if [[ -f $base/.overlay ]]; then
+    for d in usr bin sbin lib lib32 lib64; do
+        if [[ -L /$d ]]; then
+            cp -P "/$d" "$root/"
+        elif [[ -d /$d ]]; then
+            mkdir "$root/$d" "$root/../upper-$d" "$root/../work-$d"
+            mount -t overlay overlay -o "nosuid,nodev,lowerdir=/$d,upperdir=$root/../upper-$d,workdir=$root/../work-$d" "$root/$d"
+        fi
+    done
+    for f in resolv.conf hosts nsswitch.conf ld.so.cache; do
+        if [[ -f /etc/$f ]]; then cp -L "/etc/$f" "$root/etc/"; fi
+    done
+    mkdir -p "$root/etc/ssl"
+    for ca in /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem /etc/pki/tls/certs/ca-bundle.crt; do
+        if [[ -f $ca ]]; then
+            cp -L "$ca" "$root/etc/ssl/ca.pem"
+            export SSL_CERT_FILE=/etc/ssl/ca.pem CURL_CA_BUNDLE=/etc/ssl/ca.pem GIT_SSL_CAINFO=/etc/ssl/ca.pem
+            break
+        fi
+    done
+fi
 mkdir "$root/gpkg"
 mkdir -p "$root"/{dev,proc,tmp}
 chmod 1777 "$root/tmp"

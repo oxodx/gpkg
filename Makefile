@@ -10,6 +10,7 @@ gpkg: main.c
 	$(CC) $(CFLAGS) -DHELPER=\"$(PREFIX)/libexec/gpkg-build\" -o $@ $<
 
 install: gpkg
+	if [ -z "$(DESTDIR)" ]; then bash ./chroot-build --init; fi
 	install -Dm755 gpkg $(DESTDIR)$(PREFIX)/bin/gpkg
 	install -Dm755 chroot-build $(DESTDIR)$(PREFIX)/libexec/gpkg-build
 
