@@ -1,0 +1,37 @@
+name=llvm
+version=21.1.8
+source=("https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/llvm-project-$version.src.tar.xz")
+sha256=("4633a23617fa31a3ea51242586ea7fb1da7140e426bd62fc164261fe036aa142")
+depends=()
+makedepends=(cmake)
+
+build() {
+  cd "$SRC/llvm-project-$version.src"
+
+  cmake -S llvm -B build -G "Unix Makefiles" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DLLVM_TARGETS_TO_BUILD=X86 \
+    -DLLVM_BUILD_LLVM_DYLIB=ON \
+    -DLLVM_LINK_LLVM_DYLIB=ON \
+    -DLLVM_BUILD_UTILS=ON \
+    -DLLVM_INSTALL_UTILS=ON \
+    -DLLVM_INCLUDE_TESTS=OFF \
+    -DLLVM_INCLUDE_EXAMPLES=OFF \
+    -DLLVM_INCLUDE_BENCHMARKS=OFF
+
+  cmake --build build --parallel 4
+
+  DESTDIR="$PKG" cmake --install build
+
+  local bin="$PKG/usr/bin"
+
+  test -x "$bin/FileCheck"
+
+  mv "$bin/llvm-config" "$bin/llvm-config-gpkg"
+  ln -s llvm-config-gpkg "$bin/llvm-config"
+
+  test "$(LD_LIBRARY_PATH="$PKG/usr/lib" \
+    "$bin/llvm-config-gpkg" --version)" = "$version"
+}

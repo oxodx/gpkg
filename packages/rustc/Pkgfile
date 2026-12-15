@@ -2,7 +2,7 @@ name=rustc
 version=1.97.1
 source=("https://static.rust-lang.org/dist/$name-$version-src.tar.xz")
 sha256=("0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2")
-depends=(curl)
+depends=(curl llvm)
 makedepends=(cmake)
 
 build() {
@@ -17,6 +17,7 @@ build() {
 change-id = 154587
 
 [llvm]
+download-ci-llvm = false
 link-shared = true
 targets = "X86"
 
@@ -37,10 +38,10 @@ codegen-units = 1
 llvm-bitcode-linker = false
 
 [target.x86_64-unknown-linux-gnu]
-llvm-config = "/usr/bin/llvm-config"
+llvm-config = "/usr/bin/llvm-config-gpkg"
 
 [target.i686-unknown-linux-gnu]
-llvm-config = "/usr/bin/llvm-config"
+llvm-config = "/usr/bin/llvm-config-gpkg"
 EOF
 
   export LIBSSH2_SYS_USE_PKG_CONFIG=1
