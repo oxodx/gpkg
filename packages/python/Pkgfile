@@ -1,0 +1,19 @@
+name=python
+version=3.15.3
+source="https://www.python.org/ftp/$name/$version/Python-$version.tgz"
+depends=()
+makedepends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr \
+      --enable-shared \
+      --with-system-expat \
+      --enable-optimizations \
+      --without-static-libpython
+  
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
