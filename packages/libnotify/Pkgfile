@@ -1,5 +1,5 @@
 name=libnotify
-version=0.8.8
+version=0.8.9
 source="https://download.gnome.org/sources/libnotify/0.8/$name-$version.tar.xz"
 depends=(gtk4)
 
@@ -19,7 +19,7 @@ build() {
   DESTDIR="$PKG" ninja install
 
   if [ -e /usr/share/doc/libnotify ]; then
-    rm -rf /usr/share/doc/libnotify-0.8.8
-    mv -v  /usr/share/doc/libnotify{,-0.8.8}
+    rm -rf /usr/share/doc/libnotify-0.8.9
+    mv -v  /usr/share/doc/libnotify{,-0.8.9}
   fi
 }
