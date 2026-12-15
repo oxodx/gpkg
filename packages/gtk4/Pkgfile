@@ -1,6 +1,6 @@
 name=gtk4
-version=4.22.4
-source="https://download.gnome.org/sources/gtk/4.22/gtk-$version.tar.xz"
+version=4.24.2
+source="https://download.gnome.org/sources/gtk/4.24/gtk-$version.tar.xz"
 depends=(glslc)
 
 build() {
