@@ -636,15 +636,98 @@ static int plan(char *name) {
     }
     if (i != transactionCount-1 && installed(p->name)) p->host = 0;
   }
+  int cached[MAX_TRANSACTION] = {0};
+
+  DIR *keys = opendir(DB "/store/.keys");
+  int unknown = !keys && errno != ENOENT;
+
+  if (keys) {
+    struct dirent *e;
+
+    while ((e = readdir(keys))) {
+      if (strlen(e->d_name) != 64 || e->d_name[0] == '.')
+        continue;
+
+      int fd = openat(
+        dirfd(keys),
+        e->d_name,
+        O_RDONLY | O_NOFOLLOW
+      );
+
+      if (fd < 0) {
+        unknown = 1;
+        continue;
+      }
+
+      char id[66] = {0};
+      ssize_t n = read(fd, id, 65);
+      close(fd);
+
+      if (n != 65 || id[64] != ' ')
+        continue;
+
+      id[64] = 0;
+
+      if (strspn(id, "0123456789abcdef") != 64)
+        continue;
+
+      for (int i = 0; i < transactionCount; ++i) {
+        if (cached[i]) continue;
+
+        char path[256];
+
+        snprintf(
+          path,
+          sizeof(path),
+          DB "/store/%s-%.63s",
+          id,
+          transaction[i].name
+        );
+
+        int d = open(
+          path,
+          O_DIRECTORY | O_RDONLY | O_NOFOLLOW
+        );
+
+        if (d < 0) continue;
+
+        struct stat st;
+
+        cached[i] =
+          !fstatat(d, "out", &st, AT_SYMLINK_NOFOLLOW) &&
+          S_ISDIR(st.st_mode) &&
+          !fstatat(d, ".modes", &st, AT_SYMLINK_NOFOLLOW) &&
+          S_ISREG(st.st_mode);
+
+        close(d);
+      }
+    }
+
+    closedir(keys);
+  }
+
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
-    char saved[256];
-    snprintf(saved, sizeof saved, DB "/store/.retry/%.63s/%.63s", name, p->name);
-    printf("%s%12s" RESET " %-24s %s%s\n",
-      p->host ? GREEN : "\033[1;36m", p->host ? "Host" : "Chroot only",
-      p->name, p->version, i+1 < transactionCount && !access(saved,R_OK)
-        ? "  [saved, will verify]" : "");
+
+    int rebuild = force && i == transactionCount - 1;
+
+    const char *action =
+      rebuild ? "Rebuild" :
+      cached[i] ? "Stored" :
+      unknown ? "Unknown" :
+      "Build";
+
+    printf(
+      "%s%12s" RESET " %-24s %-12s %s%s" RESET "\n",
+      p->host ? GREEN : "\033[1;36m",
+      p->host ? "Host" : "Chroot only",
+      p->name,
+      p->version,
+      rebuild ? YELLOW : "\033[90m",
+      action
+    );
   }
+
   return 0;
 }
 
@@ -731,7 +814,7 @@ static int install(char *name) {
 
   if (dry) return 0;
 
-  if (!confirm("Install", name)) {
+  if (!confirm(force ? "Rebuild" : "Install", name)) {
     puts(YELLOW "   Cancelled" RESET
       " Transaction cancelled.");
     return 0;
