@@ -7,7 +7,7 @@ build() {
   cd "$SRC/tailscale-$version"
 
   export GOTOOLCHAIN=local
-  export GOMAXPROCS=16
+  export GOMAXPROCS=$(nproc)
   export CGO_ENABLED=0
   export GOCACHE="$SRC/go-cache"
   export GOMODCACHE="$SRC/go-modules"
@@ -15,8 +15,8 @@ build() {
   go mod download
   go mod verify
 
-  go build -trimpath -o tailscale ./cmd/tailscale
-  go build -trimpath -o tailscaled ./cmd/tailscaled
+  go build -v -trimpath -o tailscale ./cmd/tailscale
+  go build -v -trimpath -o tailscaled ./cmd/tailscaled
 
   install -Dm755 tailscale "$PKG/usr/bin/tailscale"
   install -Dm755 tailscaled "$PKG/usr/sbin/tailscaled"
