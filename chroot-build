@@ -28,6 +28,20 @@ publish() {
     ref=$(mktemp "$index/.ref.XXXXXXXX")
     echo "${sum%% *} $(<"$p/.output") $(sha256sum < "$dest/.modes" | cut -d" " -f1)" > "$ref"
     mv -T "$ref" "$index/$key"
+
+    # Publish a persistent version-based cache reference.
+    if [[ -f $p/.vkey ]]; then
+        local vk
+        vk=$(<"$p/.vkey")
+
+        [[ $vk =~ ^[0-9a-f]{64}$ ]]
+
+        if [[ $vk != "$key" ]]; then
+            ref=$(mktemp "$index/.ref.XXXXXXXX")
+            cp "$index/$key" "$ref"
+            mv -T "$ref" "$index/$vk"
+        fi
+    fi
 }
 if [[ ${1:-} == --store ]]; then
     mode=${3:-plain}
@@ -242,6 +256,22 @@ for i in "${!urls[@]}"; do
 done
 
 if [[ $phase == check ]]; then
+    [[ -n ${version:-} ]] ||
+        checksum_error "missing version"
+
+    printf '%s\n' "$version" > "$HOME/.version"
+
+    # Identify source archives from older store entries.
+    for i in "${!urls[@]}"; do
+        file=${urls[i]##*/}
+
+        if [[ $file == *"$version"* &&
+              ${sums[i]} != SKIP ]]; then
+            printf '%s\n%s\n' \
+                "$file" "${sums[i],,}" > "$HOME/.legacy"
+            break
+        fi
+    done
     for i in "${!urls[@]}"; do
         url=${urls[i]}
 
@@ -341,7 +371,79 @@ BUILD
     stamp=$(inputs | sha256sum | cut -d' ' -f1)
     recipe check
 
-    if [[ -f $work/home/.inputs && ! -L $work/home/.inputs ]]; then
+    meta=$work/home/.version
+    [[ -f $meta && ! -L $meta ]]
+
+    # Dependency identity is determined by name and version.
+    vk=$({
+        echo "gpkg-version-v1 $package"
+        cat "$meta"
+    } | sha256sum | cut -d' ' -f1)
+
+    echo "$vk" > "$work/.vkey"
+
+    if [[ $spec != "${!#}" ]]; then
+        key=$vk
+
+        # Prefer an existing build of this exact version.
+        restore
+
+        legacy=$work/home/.legacy
+
+        # Recover builds created before version indexing.
+        if [[ ! -f $work/.cached &&
+              ! -e $index/$vk &&
+              -f $legacy &&
+              ! -L $legacy ]]; then
+
+            mapfile -t info < "$legacy"
+            file=${info[0]}
+
+            [[ $file != */* &&
+               -n $file &&
+               ${info[1]} =~ ^[0-9a-f]{64}$ ]]
+
+            for ref in "$index"/*; do
+                key=${ref##*/}
+
+                [[ $key =~ ^[0-9a-f]{64}$ ]] ||
+                    continue
+
+                read -r id _ < "$ref" ||
+                    continue
+
+                [[ $id =~ ^[0-9a-f]{64}$ ]] ||
+                    continue
+
+                archive=$store/$id-$package/src/$file
+
+                [[ -f $archive && ! -L $archive ]] ||
+                    continue
+
+                hash=$(sha256sum < "$archive") ||
+                    continue
+
+                [[ ${hash%% *} == "${info[1]}" ]] ||
+                    continue
+
+                restore
+
+                if [[ -f $work/.cached ]]; then
+                    tmpref=$(mktemp "$index/.ref.XXXXXXXX")
+                    cp "$ref" "$tmpref"
+                    mv -T "$tmpref" "$index/$vk"
+                    break
+                fi
+            done
+        fi
+
+        key=$vk
+
+        if [[ ! -f $work/.cached ]]; then
+            recipe fetch
+        fi
+
+    elif [[ -f $work/home/.inputs && ! -L $work/home/.inputs ]]; then
         # Pinned remote sources and local recipe files.
         # Resolve the cache key before downloading anything.
         key=$({
