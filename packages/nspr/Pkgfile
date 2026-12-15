@@ -1,5 +1,5 @@
 name=nspr
-version=4.40
+version=4.41
 source="https://archive.mozilla.org/pub/$name/releases/v$version/src/$name-$version.tar.gz"
 depends=()
 
