@@ -1,5 +1,5 @@
 name=gnutls
-version=3.8.13
+version=3.8.14
 source="https://www.gnupg.org/ftp/gcrypt/$name/v3.8/$name-$version.tar.xz"
 depends=(nettle)
 
@@ -7,7 +7,7 @@ build() {
   cd "$SRC/$name-$version"
 
   ./configure --prefix=/usr \
-      --docdir=/usr/share/doc/gnutls-3.8.13 \
+      --docdir=/usr/share/doc/gnutls-3.8.14 \
       --with-default-trust-store-pkcs11="pkcs11:"
   
   make -j"$(nproc)"
