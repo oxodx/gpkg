@@ -89,8 +89,29 @@ for node in null zero random urandom; do
     touch "$root/dev/$node"
     mount --bind "/dev/$node" "$root/dev/$node"
 done
+# Private pseudo-terminal filesystem
+mkdir -p "$root/dev/pts"
+mount -t devpts devpts \
+    -o newinstance,nosuid,noexec,ptmxmode=0666,mode=0620,gid=5 \
+    "$root/dev/pts"
+
+ln -s pts/ptmx "$root/dev/ptmx"
+
+# Controlling terminal
+touch "$root/dev/tty"
+mount --bind /dev/tty "$root/dev/tty"
+
+# Standard file descriptors
 ln -s /proc/self/fd "$root/dev/fd"
-mkdir -m 1777 "$root/dev/shm"
+ln -s /proc/self/fd/0 "$root/dev/stdin"
+ln -s /proc/self/fd/1 "$root/dev/stdout"
+ln -s /proc/self/fd/2 "$root/dev/stderr"
+
+# Private shared memory
+mkdir -p "$root/dev/shm"
+mount -t tmpfs tmpfs \
+    -o nosuid,nodev,mode=1777 \
+    "$root/dev/shm"
 for package in "$@"; do
     echo "Building $package in chroot"
     work="$root/gpkg/$package"
