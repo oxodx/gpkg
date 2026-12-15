@@ -5,14 +5,16 @@ source=(
   "$name-symbolic.svg"
   "$name.desktop"
 )
-depends=(
+sha256=(
   "a153aa09209517df35a7adf2c74a2b91d10f0a7f39603387e6cd926c3074d635"
   "SKIP"
   "SKIP"
 )
+depends=()
+makedepends=()
 
 build() {
-  cd "$SRC/firefox-${version%esr}"
+  cd "$SRC/$name-$version"
   local firefoxPath=$(pwd)
 
   export PATH="/opt/rustc/bin:$PATH"
