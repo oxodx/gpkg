@@ -1,0 +1,336 @@
+name: Test package
+
+on:
+  workflow_call:
+    inputs:
+      update:
+        type: string
+        required: true
+
+env:
+  UPDATE: ${{ inputs.update }}
+  PKG: ${{ fromJSON(inputs.update).name }}
+  VERSION: ${{ fromJSON(inputs.update).new }}
+
+jobs:
+  test:
+    name: Build and install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+
+    permissions:
+      contents: read
+
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Apply proposed package update
+        run: python3 .github/updates.py --apply
+
+      - name: Bootstrap disposable Ubuntu root
+        run: |
+          set -euo pipefail
+
+          root="$RUNNER_TEMP/gpkg-ci"
+
+          mkdir "$root"
+
+          id=$(docker create ubuntu:24.04 true)
+
+          docker export "$id" |
+            sudo tar -xpf - -C "$root"
+
+          docker rm "$id"
+
+          sudo cp -L --remove-destination \
+            /etc/resolv.conf "$root/etc/resolv.conf"
+
+          sudo mkdir -p \
+            "$root/src" \
+            "$root/var/lib/gpkg/repo"
+
+          sudo cp main.c Makefile chroot-build \
+            "$root/src/"
+
+          sudo cp -R packages \
+            "$root/var/lib/gpkg/repo/"
+
+      - name: Build and install with gpkg
+        id: build
+        timeout-minutes: 90
+
+        run: |
+          set -euo pipefail
+
+          root="$RUNNER_TEMP/gpkg-ci"
+          rc=0
+
+          sudo unshare \
+            --mount \
+            --propagation private \
+            --pid \
+            --fork \
+            --kill-child \
+            bash -es -- "$root" "$PKG" <<'OUTER' || rc=$?
+
+          root=$1
+
+          mount -t proc proc "$root/proc"
+          mount -t tmpfs tmpfs "$root/dev"
+
+          for d in null zero random urandom tty; do
+            touch "$root/dev/$d"
+            mount --bind "/dev/$d" "$root/dev/$d"
+          done
+
+          mkdir -p "$root/dev/pts"
+
+          mount -t devpts \
+            -o newinstance,ptmxmode=0666 \
+            devpts "$root/dev/pts"
+
+          ln -s pts/ptmx "$root/dev/ptmx"
+          ln -s /proc/self/fd "$root/dev/fd"
+
+          chroot "$root" /bin/bash -es -- "$2" <<'INNER'
+
+          export DEBIAN_FRONTEND=noninteractive
+
+          apt-get update -qq
+
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            git \
+            curl \
+            ca-certificates \
+            util-linux \
+            mount \
+            tar \
+            gzip \
+            bzip2 \
+            xz-utils \
+            zstd \
+            patch \
+            file \
+            pkg-config \
+            cmake \
+            meson \
+            ninja-build \
+            python3-pip \
+            python3-setuptools \
+            python3-wheel \
+            gettext \
+            autoconf \
+            automake \
+            libtool \
+            gawk \
+            bison \
+            flex \
+            nasm \
+            rustc \
+            cargo \
+            libgtk-3-dev \
+            libxml2-dev \
+            libssl-dev \
+            libffi-dev \
+            zlib1g-dev \
+            libgirepository1.0-dev \
+            gobject-introspection \
+            valac </dev/null
+
+          cd /src
+
+          echo "::group::Compiling gpkg"
+          make install
+          echo "::endgroup::"
+
+          echo "Building $1 with gpkg"
+
+          gpkg -y "$1" </dev/null
+
+          INNER
+          OUTER
+
+          if sudo find "$root/var/lib/gpkg/store" \
+              -mindepth 1 \
+              -maxdepth 1 \
+              -type d \
+              -name "*-$PKG" \
+              -printf '%f\n' |
+              grep -Eq "^[0-9a-f]{64}-"; then
+
+            echo "built=true" >> "$GITHUB_OUTPUT"
+            echo "Completed package store entry found."
+
+          else
+            echo "::error::No completed package store entry found."
+            exit 1
+          fi
+
+          exit "$rc"
+
+      - name: Verify installed version and manifest
+        run: |
+          sudo python3 - "$RUNNER_TEMP/gpkg-ci" "$PKG" "$VERSION" <<'PY'
+          import os
+          import sys
+
+          from pathlib import Path
+
+          root, name, version = sys.argv[1:]
+
+          os.chroot(root)
+          os.chdir("/")
+
+          db = Path("/var/lib/gpkg")
+
+          recorded = (
+              db / ".versions" / name
+          ).read_text().strip()
+
+          if recorded != version:
+              sys.exit(
+                  f"Version mismatch: expected {version}, got {recorded}"
+              )
+
+          manifest = db / name
+          files = 0
+
+          for line in manifest.read_text().splitlines():
+              path = Path(line)
+
+              if not path.is_absolute():
+                  sys.exit(f"Invalid manifest path: {line}")
+
+              if not os.path.lexists(path):
+                  sys.exit(f"Missing installed path: {line}")
+
+              if path.is_file() or path.is_symlink():
+                  files += 1
+
+          if not files:
+              sys.exit("Empty package installation")
+
+          print(f"Verified package: {name}")
+          print(f"Installed version: {version}")
+          print(f"Installed files and links: {files}")
+          PY
+
+      - name: Show build log on failure
+        if: failure()
+        run: |
+          echo "::group::gpkg build log"
+
+          sudo tail -n 100 \
+            "$RUNNER_TEMP/gpkg-ci/var/log/gpkg/build.log" || true
+
+          echo "::endgroup::"
+
+  publish:
+    name: Create or update pull request
+    needs: test
+    if: ${{ !cancelled() }}
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+
+    env:
+      PASS: ${{ needs.test.result == 'success' && needs.test.outputs.built == 'true' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Apply proposed package update
+        run: python3 .github/updates.py --apply
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        id: pr
+
+        with:
+          branch: bot/update-${{ env.PKG }}
+          base: ${{ github.event.repository.default_branch }}
+
+          add-paths: packages/${{ env.PKG }}/Pkgfile
+
+          title: 'chore(packages/${{ env.PKG }}): update to ${{ env.VERSION }}'
+
+          commit-message: 'chore(packages/${{ env.PKG }}): update to ${{ env.VERSION }}'
+
+          draft: ${{ (env.PASS != 'true' || fromJSON(inputs.update).review) && 'always-true' || 'false' }}
+
+          body: |
+            ## Package update
+
+            | Property | Value |
+            | --- | --- |
+            | Package | `${{ env.PKG }}` |
+            | Current version | `${{ fromJSON(inputs.update).old }}` |
+            | New version | `${{ env.VERSION }}` |
+            | Version source | ${{ fromJSON(inputs.update).feed }} |
+            | Build environment | Ubuntu 24.04 / gpkg chroot |
+            | CI result | ${{ needs.test.result }} |
+
+            ${{ fromJSON(inputs.update).note }}
+
+            ## Checklist
+
+            - [x] Newer version detected
+            - [x] Pkgfile syntax validated
+            - [${{ needs.test.outputs.built == 'true' && 'x' || ' ' }}] Build passed
+            - [${{ env.PASS == 'true' && 'x' || ' ' }}] Installation verified
+
+            ## Continuous integration
+
+            [View build and installation logs](${{ env.RUN_URL }})
+
+            ---
+
+            Automatically generated by gpkg.
+
+      - name: Report CI status on pull request
+        if: steps.pr.outputs.pull-request-number != ''
+
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+          SHA: ${{ steps.pr.outputs.pull-request-head-sha }}
+          REVIEW: ${{ fromJSON(inputs.update).review }}
+
+        run: |
+          state=failure
+
+          if [[ $PASS == true ]]; then
+            state=success
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$state" \
+            -f context="gpkg / build and install" \
+            -f target_url="$RUN_URL"
+
+          draft=$(gh pr view "$PR" \
+            --json isDraft \
+            --jq .isDraft)
+
+          if [[ $PASS == true && $REVIEW == false ]]; then
+            if [[ $draft == true ]]; then
+              gh pr ready "$PR"
+            fi
+          elif [[ $draft == false ]]; then
+            gh pr ready "$PR" --undo
+          fi
