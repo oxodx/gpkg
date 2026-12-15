@@ -81,6 +81,13 @@ jobs:
 
           root=$1
 
+          # Prepare the outer chroot for nested mount namespaces.
+          mount --bind "$root" "$root"
+          mount --make-private "$root"
+
+          # Verify namespace support before installing dependencies.
+          chroot "$root" /usr/bin/unshare --mount --propagation private /bin/true
+
           mount -t proc proc "$root/proc"
           mount -t tmpfs tmpfs "$root/dev"
 
