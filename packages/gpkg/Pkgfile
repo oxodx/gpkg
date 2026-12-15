@@ -1,7 +1,9 @@
 name=gpkg
 version=master
-source="https://github.com/oxodx/gpkg/archive/refs/heads/master.tar.gz"
+source=("https://github.com/oxodx/gpkg/archive/refs/heads/master.tar.gz")
+sha256=("SKIP")
 depends=()
+makedepends=()
 
 build() {
   cd "$SRC/$name-$version"
