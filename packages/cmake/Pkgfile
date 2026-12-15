@@ -7,7 +7,7 @@ makedepends=()
 build() {
   cd "$SRC/$name-$version"
 
-  sed -i '/"lib64"/s/64//' Modules/GNUInstallDirs.cmak
+  sed -i '/"lib64"/s/64//' Modules/GNUInstallDirs.cmake
 
   ./configure --prefix=/usr \
       --system-libs \
