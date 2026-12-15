@@ -3,6 +3,18 @@
 set -euo pipefail
 umask 022
 if [[ ${1:-} == --store ]]; then
+    mode=${3:-plain}
+    report() {
+        local label=$1 color=32
+        if [[ ! -f $p/.complete ]]; then label=Failed; color=31; fi
+        if [[ $mode == tty && $label != Failed ]]; then
+            printf '\033[1;%sm%12s\033[0m %-24s \033[90m%.12s\033[0m\n' "$color" "$label" "$p" "$sum"
+        elif [[ $mode == tty ]]; then
+            printf '\033[1;31m%12s\033[0m %s\n' "$label" "$dest"
+        else
+            printf '%12s %s\n' "$label" "$dest"
+        fi
+    }
     store=/var/lib/gpkg/store
     install -d -m 0700 "$store"
     [[ -d $2/root/gpkg ]] || exit 0
@@ -23,12 +35,12 @@ if [[ ${1:-} == --store ]]; then
             if [[ -d $dest ]]; then
                 chmod -R u+w "$tmp"
                 rm -rf -- "$tmp"
-                echo "Reused $dest"
+                report Reused
                 continue
             fi
         fi
         mv -T -- "$tmp" "$dest"
-        echo "Stored $dest"
+        report Stored
     done
     exit 0
 fi

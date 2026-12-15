@@ -256,7 +256,10 @@ static int run(char *dir, char *argv[], const char *logPath) {
   buildPid = 0;
   if (waited < 0 || interrupted) { return -1; }
 
+  if (interactive && drawn && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+    printf("\r\033[%dA\033[J", drawn);
   if (logPath) printf(GREEN "         Log" RESET " %s\n", logPath);
+  fflush(stdout);
 
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
@@ -270,7 +273,7 @@ static int validName(const char *name) {
 static int syncRepo(void) {
   mkdir("/var/log/gpkg", 0755);
   const char *syncLog = "/var/log/gpkg/.sync.log";
-  puts(":: Synchronizing package database...");
+  puts(GREEN "        Sync" RESET " Synchronizing package database...");
   fflush(stdout);
   char *dirs[] = {"mkdir", "-p", DB, NULL};
   if (run(NULL, dirs, NULL) != 0) return -1;
@@ -628,7 +631,9 @@ static int plan(char *name) {
   }
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
-    printf("  %-12s %-24s %s\n", p->host ? "host" : "chroot only", p->name, p->version);
+    printf("%s%12s" RESET " %-24s %s\n",
+      p->host ? GREEN : "\033[1;36m", p->host ? "Host" : "Chroot only",
+      p->name, p->version);
   }
   return 0;
 }
@@ -649,12 +654,12 @@ static int executePlan(void) {
   mkdir("/var/log/gpkg", 0755);
   unlink("/var/log/gpkg/build.log");
   int result = run(NULL, args, "/var/log/gpkg/build.log");
-  char *save[] = {HELPER, "--store", root, NULL};
+  char *save[] = {HELPER, "--store", root, isatty(STDERR_FILENO) ? "tty" : "plain", NULL};
   if (run(NULL, save, NULL) != 0) {
-    fprintf(stderr, "Store failed or interrupted. Build retained at %s\n", root);
+    fprintf(stderr, RED "       Error" RESET " Store failed or interrupted. Build retained at %s\n", root);
     return -1;
   }
-  if (result) fprintf(stderr, "Chroot build failed. Check " DB "/.base and namespace support.\n");
+  if (result) fprintf(stderr, RED "       Error" RESET " Chroot build failed. See /var/log/gpkg/build.log\n");
   for (int i = 0; !result && i < transactionCount; ++i) {
     if (interrupted) { result = -1; break; }
     if (transaction[i].host) result = installFiles(&transaction[i]);
@@ -678,7 +683,7 @@ static int executePlan(void) {
   int status = -1;
   if (child > 0) while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
   if (status != 0) {
-    fprintf(stderr, "Could not clean %s\n", root);
+    fprintf(stderr, RED "       Error" RESET " Could not clean %s\n", root);
     return -1;
   }
   return result;
@@ -769,7 +774,7 @@ static int updateOne(char *name, int explicit) {
 static int updatePackages(char *name) {
   if (syncRepo() != 0) return -1;
   if (name) return updateOne(name, 1);
-  puts(":: Checking installed packages...");
+  puts(GREEN "       Check" RESET " Checking installed packages...");
   DIR *dir = opendir(DB);
   if (!dir) return -1;
   struct dirent *entry;
