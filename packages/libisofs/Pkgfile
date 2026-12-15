@@ -1,0 +1,15 @@
+name=libisofs
+version=1.5.8.pl02
+source="https://files.libburnia-project.org/releases/$name-$version.tar.gz"
+depends=(nettle)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr --disable-static
+  
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
+

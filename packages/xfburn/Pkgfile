@@ -1,7 +1,7 @@
 name=xfburn
 version=0.8.0
 source="https://archive.xfce.org/src/apps/$name/0.8/$name-$version.tar.bz2"
-depends=(libburn libxfce4ui)
+depends=(libburn libisofs libxfce4ui)
 
 build() {
   cd "$SRC/$name-$version"
