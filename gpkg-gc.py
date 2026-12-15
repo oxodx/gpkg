@@ -114,7 +114,7 @@ def collect(mode):
             garbage.append(p)
 
     if not garbage:
-        show("Done", "Nothing to collect.")
+        show("Done", "Nothing to collect. Freed 0 B.")
         return
 
     if not shutil.rmtree.avoids_symlink_attacks:
@@ -129,11 +129,46 @@ def collect(mode):
                 f"Unmount {mount} before cleanup"
             )
 
+    def fail(error):
+        raise error
+
+    total = 0
+    links = {}
+
     for p in garbage:
         show("Collect", p.name, 33)
 
+        for _, dirs, files, fd in os.fwalk(p, onerror=fail):
+            total += os.fstat(fd).st_blocks * 512
+
+            for name in files + dirs:
+                st = os.stat(
+                    name,
+                    dir_fd=fd,
+                    follow_symlinks=False
+                )
+
+                if stat.S_ISDIR(st.st_mode):
+                    continue
+
+                if st.st_nlink > 1:
+                    inode = (st.st_dev, st.st_ino)
+                    links[inode] = links.get(inode, 0) + 1
+
+                    if links[inode] != st.st_nlink:
+                        continue
+
+                total += st.st_blocks * 512
+
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
+        if total < 1024 or unit == "PiB":
+            break
+        total /= 1024
+
+    size = f"{total:.2f} {unit}" if unit != "B" else f"{total} B"
+
     if mode == "preview":
-        show("Dry run", "No files removed.", 33)
+        show("Dry run", f"Would free ~{size}.", 33)
         return
 
     if mode != "yes":
@@ -158,7 +193,7 @@ def collect(mode):
             for ref in refs.pop(p.name[:64], []):
                 ref.unlink()
 
-    show("Done", "Garbage collection complete.")
+    show("Done", f"Freed ~{size}.")
 
 
 try:

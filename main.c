@@ -44,7 +44,6 @@ static volatile sig_atomic_t interrupted = 0;
 static int dry = 0;
 static int yes = 0;
 static int force = 0;
-static int cleanBuild = 0;
 static int verbose = 0;
 static int withMake = 0;
 static int debugBuild = 0;
@@ -710,7 +709,7 @@ static int plan(char *name) {
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
 
-    int rebuild = force && (cleanBuild || i == transactionCount - 1);
+    int rebuild = force && (i == transactionCount - 1);
 
     const char *action =
       rebuild ? "Rebuild" :
@@ -747,7 +746,7 @@ static int executePlan(void) {
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
     snprintf(spec[i], sizeof spec[i], "%.63s %d %.511s %.511s", p->name,
-             force && (cleanBuild || i == transactionCount - 1), p->depends, p->makedepends);
+             force && (i == transactionCount - 1), p->depends, p->makedepends);
     args[n++] = spec[i];
   }
   args[n] = NULL;
@@ -950,7 +949,7 @@ static void usage(void) {
     " Skip confirmation prompts");
 
   puts(YELLOW "  -c, --clean           " RESET
-    " Rebuild the named package and all planned dependencies");
+    " Clean rebuild of the named package only");
 
   puts(YELLOW "  -f, --force           " RESET
     " Rebuild the named package");
@@ -1033,9 +1032,6 @@ int main(int argc, char **argv) {
         break;
 
       case 'c':
-        cleanBuild = 1;
-        force = 1;
-        break;
       case 'f':
         force = 1;
         break;
