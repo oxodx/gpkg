@@ -40,6 +40,7 @@ typedef struct {
 static volatile sig_atomic_t buildPid = 0;
 static volatile sig_atomic_t interrupted = 0;
 static int withMake = 0;
+static int debugBuild = 0;
 static int lockFd = -1;
 
 static int lockDatabase(void) {
@@ -653,6 +654,15 @@ static int executePlan(void) {
     if (interrupted) { result = -1; break; }
     if (transaction[i].host) result = installFiles(&transaction[i]);
   }
+  if (result && debugBuild) {
+    fprintf(stderr, YELLOW "       Debug" RESET
+      " Failed build preserved at %s\n", root);
+    fprintf(stderr, YELLOW "     Sources" RESET
+      " %s/root/gpkg/\n", root);
+    fprintf(stderr, YELLOW "         Log" RESET
+      " /var/log/gpkg/build.log\n");
+    return result;
+  }
   pid_t child = fork();
   if (!child) {
     signal(SIGINT, SIG_IGN);
@@ -795,6 +805,16 @@ int main(int argc, char **argv) {
   sa.sa_flags = 0;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGINT, &sa, NULL);
+  for (int i = 2; i < argc; i++) {
+    if (!strcmp(argv[i], "--debug")) {
+      debugBuild = 1;
+      memmove(&argv[i], &argv[i + 1],
+        (size_t)(argc - i) * sizeof(*argv));
+      argc--;
+      i--;
+    }
+  }
+
   sigaction(SIGTERM, &sa, NULL);
   if (argc == 3 && strcmp(argv[1], "info") == 0)
     return infoPackage(argv[2]) != 0;

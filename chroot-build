@@ -57,9 +57,21 @@ for package in "$@"; do
     chmod -R a+rX "$work/recipe"
     chown 65534:65534 "$work"/{src,pkg,home}
     chroot --userspec=65534:65534 --groups=65534 "$root" /bin/bash -es -- "$package" <<'BUILD'
-set -eo pipefail
+set -Eeo pipefail
 dir=/gpkg/$1
 export SRC=$dir/src PKG=$dir/pkg HOME=$dir/home
+build_error() {
+    local status=$?
+    trap - ERR
+    echo
+    echo "Build failed with exit code $status"
+    echo "Working directory: $PWD"
+    echo "Failed command: $1"
+    echo "Source directory contents:"
+    ls -lah "$SRC" || true
+    exit "$status"
+}
+trap 'build_error "$BASH_COMMAND"' ERR
 cd "$SRC"
 . "$dir/recipe/Pkgfile"
 for url in "${source[@]}"; do
