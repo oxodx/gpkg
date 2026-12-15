@@ -1,7 +1,7 @@
 name=libxfce4ui
 version=4.20.2
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
-depends=(xfconf)
+depends=(libxfce4util xfconf)
 
 build() {
   cd "$SRC/$name-$version"

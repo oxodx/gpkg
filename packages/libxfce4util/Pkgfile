@@ -6,7 +6,7 @@ depends=()
 build() {
   cd "$SRC/$name-$version"
 
-  ./configure --prefix=/usr
+  ./configure --prefix=/usr --enable-introspection=yes --enable-vala=yes
 
   make -j$(nproc)
 
