@@ -30,6 +30,7 @@ prefix = "$prefix"
 docdir = "share/doc/$name-$version"
 
 [rust]
+codegen-tests = false
 channel = "stable"
 lto = "thin"
 codegen-units = 1
