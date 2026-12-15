@@ -638,9 +638,12 @@ static int plan(char *name) {
   }
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
-    printf("%s%12s" RESET " %-24s %s\n",
+    char saved[256];
+    snprintf(saved, sizeof saved, DB "/store/.retry/%.63s/%.63s", name, p->name);
+    printf("%s%12s" RESET " %-24s %s%s\n",
       p->host ? GREEN : "\033[1;36m", p->host ? "Host" : "Chroot only",
-      p->name, p->version);
+      p->name, p->version, i+1 < transactionCount && !access(saved,R_OK)
+        ? "  [saved, will verify]" : "");
   }
   return 0;
 }

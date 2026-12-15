@@ -46,7 +46,15 @@ if [[ ${1:-} == --store ]]; then
     [[ -d $2/root/gpkg ]] || exit 0
     cd "$2/root/gpkg" || exit 1
     install -d -m 0700 "$index"
-    for p in *; do
+    items=(*)
+    if [[ -n ${4:-} ]]; then items=("$4"); fi
+    for p in "${items[@]}"; do
+        if [[ -f $p/.published ]]; then
+            read -r label sum < "$p/.published"
+            dest="$store/$sum-$p"
+            report "$label"
+            continue
+        fi
         if [[ -f $p/.cached && -f $p/.complete ]]; then
             sum=$(<"$p/.cached")
             dest="$store/$sum-$p"
@@ -165,6 +173,9 @@ envkey=$({
         if [[ -f $f ]]; then sha256sum "$f"; fi
     done
 } | sha256sum)
+target=${!#}
+retry="$store/.retry/${target%% *}"
+install -d -m 0700 "$store" "$store/.retry" "$retry"
 for spec in "$@"; do
     read -r package force deps <<< "$spec"
     echo "Checking $package"
@@ -221,31 +232,45 @@ done
 if [[ $phase == build ]]; then build </dev/null; fi
 BUILD
     }
-    recipe fetch
-    key=$({
+    inputs() {
         echo "$envkey $package $deps"
-        digest -C "$work" recipe src
+        digest -C "$work" recipe "$@"
         for dep in $deps; do
             cat "$root/gpkg/$dep/.key" "$root/gpkg/$dep/.output"
         done
-    } | sha256sum | cut -d' ' -f1)
-    echo "$key" > "$work/.key"
-    if [[ $force == 0 && -f $index/$key ]] &&
+    }
+    restore() {
+    if [[ $key =~ ^[0-9a-f]{64}$ && $force == 0 && -f $index/$key ]] &&
        read -r id expected modes < "$index/$key" &&
        [[ $id =~ ^[0-9a-f]{64}$ && $expected =~ ^[0-9a-f]{64}$ ]]; then
         entry="$store/$id-$package"
         if [[ -d $entry/out && -f $entry/.modes ]] &&
            [[ $(sha256sum < "$entry/.modes" | cut -d" " -f1) == "$modes" ]]; then
-            mkdir "$work/restore"
-            cp -a --reflink=auto "$entry/out/." "$work/restore/"
-            if restore_modes "$work/restore" < "$entry/.modes" &&
-               [[ $(digest -C "$work/restore" .) == "$expected" ]]; then
-                mv -T "$work/restore" "$work/pkg"
+            local tmp
+            tmp=$(mktemp -d "$work/restore.XXXXXXXX")
+            cp -a --reflink=auto "$entry/out/." "$tmp/"
+            if restore_modes "$tmp" < "$entry/.modes" &&
+               [[ $(digest -C "$tmp" .) == "$expected" ]]; then
+                mv -T "$tmp" "$work/pkg"
                 echo "$id" > "$work/.cached"
             fi
         fi
     fi
+    }
+    stamp=$(inputs | sha256sum | cut -d' ' -f1)
+    if [[ $spec != "${!#}" && -f $retry/$package ]] &&
+       read -r previous key < "$retry/$package" && [[ $previous == "$stamp" ]]; then
+        restore
+    fi
     if [[ ! -f $work/.cached ]]; then
+        recipe fetch
+        key=$(inputs src | sha256sum | cut -d' ' -f1)
+        restore
+    fi
+    echo "$key" > "$work/.key"
+    if [[ -f $work/.cached ]]; then
+        echo "Restored $package from store"
+    else
         echo "Building $package in chroot"
         recipe build
     fi
@@ -259,4 +284,15 @@ BUILD
     fi
     touch "$work/.complete"
     chmod 0700 "$work"
+    if [[ $spec != "${!#}" ]]; then
+        if [[ ! -f $work/.cached ]]; then
+            bash "$0" --store "$root/.." plain "$package"
+            read -r id _ < "$index/$key"
+            echo "Stored $id" > "$work/.published"
+        fi
+        ref=$(mktemp "$retry/.pending.XXXXXXXX")
+        echo "$stamp $key" > "$ref"
+        mv -T "$ref" "$retry/$package"
+    fi
 done
+rm -f -- "$retry"/*
