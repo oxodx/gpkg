@@ -6,7 +6,7 @@ depends=(libexif libxfce4ui)
 build() {
   cd "$SRC/$name-$version"
 
-  mkdir build
+  mkdir build || true
   cd build
 
   meson setup .. --prefix=/usr --buildtype=release
