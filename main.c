@@ -39,6 +39,12 @@ typedef struct {
 
 static volatile sig_atomic_t buildPid = 0;
 static volatile sig_atomic_t interrupted = 0;
+#include <getopt.h>
+
+static int dry = 0;
+static int yes = 0;
+static int force = 0;
+static int verbose = 0;
 static int withMake = 0;
 static int debugBuild = 0;
 static int lockFd = -1;
@@ -137,7 +143,7 @@ static int run(char *dir, char *argv[], const char *logPath) {
   int count = 0;
   int drawn = 0;
   int frame = 0;
-  int interactive = logPath && isatty(STDOUT_FILENO);
+  int interactive = !verbose && logPath && isatty(STDOUT_FILENO);
   time_t start = time(NULL);
 
   const char *spinner[] = {
@@ -288,7 +294,7 @@ static int syncRepo(void) {
 static int ensureRepo(void) {
   if (access(PORTS, R_OK | X_OK) == 0) return 0;
   if (geteuid() != 0) {
-    fprintf(stderr, "\033[1;31m       Error\033[0m package database unavailable; run gpkg update as root\n");
+    fprintf(stderr, "\033[1;31m       Error\033[0m package database unavailable; run gpkg -u as root\n");
     return -1;
   }
   return syncRepo();
@@ -689,32 +695,43 @@ static int executePlan(void) {
   return result;
 }
 
-static int install(char *name) {
-  if (!validName(name)) return -1;
-  if (installed(name)) {
-    printf(GREEN "   Installed" RESET " %s is already installed.\n", name);
-    printf(YELLOW "     Confirm" RESET " Force recompilation? [y/N] ");
-    fflush(stdout);
-    char answer[32];
-    if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
-    if (answer[0] != 121 && answer[0] != 89) {
-      puts(GREEN "        Done" RESET " Nothing to do.");
-      return 0;
-    }
+static int confirm(const char *action, char *name) {
+  if (yes) return 1;
 
-
-  }
-  if (plan(name)) return -1;
-  printf(YELLOW "     Confirm" RESET " Proceed with installation? [Y/n] ");
-  fflush(stdout);
   char answer[32];
-  if (interrupted || !fgets(answer, sizeof(answer), stdin) || interrupted) return -1;
-  if (answer[0] != 10 && answer[0] != 121 && answer[0] != 89) {
-    puts(YELLOW "   Cancelled" RESET " Transaction cancelled.");
+
+  printf(YELLOW "     Confirm" RESET
+    " %s %s? [y/N] ", action, name);
+
+  fflush(stdout);
+
+  return fgets(answer, sizeof(answer), stdin) &&
+    !interrupted &&
+    (answer[0] == 'y' || answer[0] == 'Y');
+}
+
+static int install(char *name) {
+  if (installed(name) && !force) {
+    printf(GREEN "   Installed" RESET
+      " %s already installed. Use -f to rebuild.\n", name);
     return 0;
   }
+
+  if (plan(name)) return -1;
+
+  if (dry) return 0;
+
+  if (!confirm("Install", name)) {
+    puts(YELLOW "   Cancelled" RESET
+      " Transaction cancelled.");
+    return 0;
+  }
+
   if (executePlan()) return -1;
-  puts(GREEN "        Done" RESET " Transaction completed successfully.");
+
+  puts(GREEN "        Done" RESET
+    " Transaction completed successfully.");
+
   return 0;
 }
 
@@ -761,6 +778,9 @@ static int updateOne(char *name, int explicit) {
   if (strverscmp(old, package.version) > 0) return 0;
   printf(GREEN "      Update" RESET " %s %s -> %s\n", name, old, package.version);
   if (plan(name)) return -1;
+  if (dry) return 0;
+  if (yes) return executePlan();
+
   printf(YELLOW "     Confirm" RESET " Upgrade %s from %s to %s? [Y/n] ",
     name, old, package.version);
   fflush(stdout);
@@ -772,7 +792,7 @@ static int updateOne(char *name, int explicit) {
 }
 
 static int updatePackages(char *name) {
-  if (syncRepo() != 0) return -1;
+  if (!dry && syncRepo() != 0) return -1;
   if (name) return updateOne(name, 1);
   puts(GREEN "       Check" RESET " Checking installed packages...");
   DIR *dir = opendir(DB);
@@ -793,148 +813,256 @@ static int updatePackages(char *name) {
   return result;
 }
 
-static int updateAndInstall = 0;
 
-static const struct {
-  const char *alias;
-  const char *command;
-} commandAliases[] = {
-  {"i",    "install"},
-  {"u",    "update"},
-  {"ui",   "install"},
-  {"r",    "remove"},
-  {"s",    "search"},
-  {"li",   "installed"},
-  {"h",    "--help"},
-  {"help", "--help"},
-  {NULL, NULL}
-};
+static void usage(void) {
+  puts(GREEN "gpkg" RESET " [options] [package]\n");
 
-static void resolveAlias(int argc, char **argv) {
-  if (argc < 2) return;
+  puts("\033[1mOperations\033[0m");
 
-  for (int i = 0; commandAliases[i].alias; i++) {
-    if (!strcmp(argv[1], commandAliases[i].alias)) {
-      if (!strcmp(argv[1], "ui"))
-        updateAndInstall = 1;
+  puts(GREEN "      (default)         " RESET
+    " Install a package");
 
-      argv[1] = (char *)commandAliases[i].command;
-      return;
-    }
-  }
+  puts(GREEN "  -u, --update          " RESET
+    " Update all, then install optional package");
+
+  puts(GREEN "  -r, --remove          " RESET
+    " Remove a package");
+
+  puts(GREEN "  -s, --search          " RESET
+    " Search recipes or list all");
+
+  puts(GREEN "  -l, --installed       " RESET
+    " List installed packages");
+
+  puts(GREEN "  -Q, --info            " RESET
+    " Show package details");
+
+  puts("\n\033[1mOptions\033[0m");
+
+  puts(YELLOW "  -n, --dry-run         " RESET
+    " Preview using local recipes");
+
+  puts(YELLOW "  -y, --yes             " RESET
+    " Skip confirmation prompts");
+
+  puts(YELLOW "  -f, --force           " RESET
+    " Rebuild the named package");
+
+  puts(YELLOW "  -m, --with-makedepends" RESET
+    " Install build tools on the host");
+
+  puts(YELLOW "  -d, --debug           " RESET
+    " Keep failed build directories");
+
+  puts(YELLOW "  -v, --verbose         " RESET
+    " Stream full build output");
+
+  puts(YELLOW "  -h, --help            " RESET
+    " Show this help menu");
+
+  puts("\n\033[1mExamples\033[0m");
+
+  puts("  gpkg firefox");
+  puts("  gpkg -uy");
+  puts("  gpkg -u firefox");
+  puts("  gpkg -fy ninja");
+  puts("  gpkg -s python");
+  puts("  gpkg -dv meson");
+  puts("  gpkg -n firefox");
 }
 
 int main(int argc, char **argv) {
-  resolveAlias(argc, argv);
+  static const struct option options[] = {
+    {"update",           no_argument, NULL, 'u'},
+    {"remove",           no_argument, NULL, 'r'},
+    {"search",           no_argument, NULL, 's'},
+    {"installed",        no_argument, NULL, 'l'},
+    {"info",             no_argument, NULL, 'Q'},
+    {"dry-run",          no_argument, NULL, 'n'},
+    {"yes",              no_argument, NULL, 'y'},
+    {"force",            no_argument, NULL, 'f'},
+    {"with-makedepends", no_argument, NULL, 'm'},
+    {"debug",            no_argument, NULL, 'd'},
+    {"verbose",          no_argument, NULL, 'v'},
+    {"help",             no_argument, NULL, 'h'},
+    {NULL, 0, NULL, 0}
+  };
 
-  if (argc > 1 &&
-      (strcmp(argv[1], "install") == 0 ||
-       strcmp(argv[1], "remove") == 0 ||
-       strcmp(argv[1], "update") == 0) &&
-      geteuid() != 0) {
-    fprintf(stderr, RED "       Error" RESET " you cannot perform this operation unless you are root\n");
-    return 1;
+  int operation = 0;
+  int option;
+  int tools = 0;
+
+  if (argc == 1) {
+    usage();
+    return 0;
   }
 
-  if (argc > 1 && (!strcmp(argv[1], "install") ||
-      !strcmp(argv[1], "remove") ||
-      !strcmp(argv[1], "update"))) {
-    if (lockDatabase() != 0) return 1;
+  while ((option = getopt_long(
+      argc, argv, "urslQnyfmdvh",
+      options, NULL)) != -1) {
+
+    switch (option) {
+      case 'h':
+        usage();
+        return 0;
+
+      case 'n':
+        dry = 1;
+        break;
+
+      case 'y':
+        yes = 1;
+        break;
+
+      case 'f':
+        force = 1;
+        break;
+
+      case 'm':
+        tools = 1;
+        break;
+
+      case 'd':
+        debugBuild = 1;
+        break;
+
+      case 'v':
+        verbose = 1;
+        break;
+
+      case '?':
+        return 2;
+
+      default:
+        if (operation && operation != option)
+          goto invalid;
+
+        operation = option;
+        break;
+    }
   }
 
+  char *name = argv[optind];
+
+  if (argc - optind > 1)
+    goto invalid;
+
+  if (!name && (!operation ||
+      operation == 'Q' || operation == 'r'))
+    goto invalid;
+
+  if (name && operation == 'l')
+    goto invalid;
+
+  if (name && operation != 's' && !validName(name))
+    goto invalid;
+
+  if ((tools || force) &&
+      (!name || (operation && operation != 'u')))
+    goto invalid;
+
+  if (operation == 'r' && (debugBuild || verbose))
+    goto invalid;
+
+  /*
+   * Read-only operations
+   */
+  if (operation == 's' ||
+      operation == 'l' ||
+      operation == 'Q') {
+
+    if (yes || dry || debugBuild || verbose)
+      goto invalid;
+
+    if (operation == 'Q')
+      return infoPackage(name) != 0;
+
+    return listPackages(operation == 'l', name) != 0;
+  }
+
+  /*
+   * Signal handling
+   */
   struct sigaction sa = {0};
-  sa.sa_handler = handleInterrupt;
-  sa.sa_flags = 0;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGINT, &sa, NULL);
-  for (int i = 2; i < argc; i++) {
-    if (!strcmp(argv[i], "--debug")) {
-      debugBuild = 1;
-      memmove(&argv[i], &argv[i + 1],
-        (size_t)(argc - i) * sizeof(*argv));
-      argc--;
-      i--;
-    }
-  }
 
+  sa.sa_handler = handleInterrupt;
+  sigemptyset(&sa.sa_mask);
+
+  sigaction(SIGINT, &sa, NULL);
   sigaction(SIGTERM, &sa, NULL);
-  if (argc == 3 && strcmp(argv[1], "info") == 0)
-    return infoPackage(argv[2]) != 0;
-  if ((argc == 2 || argc == 3) && strcmp(argv[1], "update") == 0)
-    return updatePackages(argc == 3 ? argv[2] : NULL) != 0;
-  if (argc == 2 && strcmp(argv[1], "search") == 0)
-    return listPackages(0, NULL) != 0;
-  if (argc == 2 && strcmp(argv[1], "installed") == 0)
-    return listPackages(1, NULL) != 0;
-  if (argc == 3 && strcmp(argv[1], "search") == 0)
-    return listPackages(0, argv[2]) != 0;
-  if (argc >= 3 && !strcmp(argv[1], "install") &&
-      !updateAndInstall && ensureRepo() != 0)
-    return 1;
-  if (argc >= 3 && !strcmp(argv[1], "install")) {
-    char *name = NULL;
-    for (int i = 2; i < argc; ++i) {
-      if (!strcmp(argv[i], "--with-makedepends")) withMake = 1;
-      else if (!name && argv[i][0] != '-') name = argv[i];
-      else return 1;
+
+  /*
+   * Dry-run operations do not acquire a database
+   * lock, refresh repositories or execute builds.
+   */
+  if (dry) {
+    puts(YELLOW "     Dry run" RESET
+      " No changes or repository refresh.");
+
+    if (operation != 'r' &&
+        access(PORTS, R_OK | X_OK) != 0) {
+      perror(PORTS);
+      return 1;
     }
-    if (!name || !validName(name)) {
+  } else {
+    if (geteuid() != 0) {
       fprintf(stderr, RED "       Error" RESET
-        " Invalid or missing package name\n");
+        " Root privileges required.\n");
       return 1;
     }
 
-    if (updateAndInstall) {
-      int requestedMake = withMake;
-      withMake = 0;
+    if (lockDatabase() != 0)
+      return 1;
+  }
 
-      if (updatePackages(NULL) != 0) {
-        fprintf(stderr, RED "       Error" RESET
-          " Update failed, installation cancelled.\n");
-        return 1;
-      }
-
-      withMake = requestedMake;
-
-      if (interrupted) return 1;
-
-      if (installed(name)) {
-        printf(GREEN "   Installed" RESET
-          " %s is already installed.\n", name);
-        return 0;
-      }
+  /*
+   * Package removal
+   */
+  if (operation == 'r') {
+    if (!installed(name)) {
+      fprintf(stderr, RED "       Error" RESET
+        " %s is not installed.\n", name);
+      return 1;
     }
 
-    return install(name) != 0;
-  }
-  if (argc == 3 && strcmp(argv[1], "remove") == 0) {
-    return removePackage(argv[2]) == 0 ? 0 : 1;
-  }
-  puts("\033[1;32mgpkg\033[0m - Source-based package manager\n");
-  puts("\033[1mUsage\033[0m");
-  puts("  gpkg <command> [options]\n");
-  puts("\033[1mCommands\033[0m");
-  puts(GREEN "  i,  install <pkg>     " RESET " Build and install a package");
-  puts(GREEN "  u,  update [pkg]      " RESET " Synchronize and update packages");
-  puts(GREEN "  ui <pkg>              " RESET " Update system and install a package");
-  puts(GREEN "  r,  remove <pkg>      " RESET " Remove an installed package");
-  puts(GREEN "  s,  search [query]    " RESET " Search or list available packages");
-  puts(GREEN "  li, installed         " RESET " List installed packages");
-  puts(GREEN "      info <pkg>        " RESET " Display package information");
-  puts(GREEN "  h,  --help            " RESET " Display this help menu");
+    printf(YELLOW "      Remove" RESET
+      " %s\n", name);
 
-  puts("\n\033[1mOptions\033[0m");
-  puts(YELLOW "      --debug           " RESET " Preserve failed build environments");
-  puts(YELLOW "      --with-makedepends" RESET " Install build dependencies on host");
+    if (dry) return 0;
 
-  puts("\n\033[1mExamples\033[0m");
-  puts("  gpkg i firefox");
-  puts("  gpkg u");
-  puts("  gpkg ui firefox");
-  puts("  gpkg s python");
-  puts("  gpkg i --debug python");
-  puts("");
-  if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--help"))) return 0;
-  return 1;
+    if (!confirm("Remove", name)) {
+      puts(YELLOW "   Cancelled" RESET
+        " Transaction cancelled.");
+      return 0;
+    }
+
+    return removePackage(name) != 0;
+  }
+
+  /*
+   * Full system update
+   */
+  if (operation == 'u') {
+    if (updatePackages(NULL) != 0 || interrupted)
+      return 1;
+
+    if (!name)
+      return 0;
+  } else {
+    if (!dry && ensureRepo() != 0)
+      return 1;
+  }
+
+  /*
+   * Default installation operation
+   */
+  withMake = tools;
+
+  return install(name) != 0;
+
+invalid:
+  fprintf(stderr, RED "       Error" RESET
+    " Invalid arguments. See gpkg -h.\n");
+
+  return 2;
 }
-
