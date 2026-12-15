@@ -344,6 +344,20 @@ static int pkgLoad(char *name, pkg *package) {
     if (!val) { ok = 0; break; }
     *val++ = 0;
     val[strcspn(val, "\r\n")] = 0;
+    if (!strcmp(key, "sha256")) {
+      // The chroot validates checksum values.
+      // Consume multiline checksum arrays here.
+      if (*val == '(') {
+        while (val[strcspn(val, "#)")] != ')') {
+          if (!fgets(line, sizeof(line), fp)) {
+            ok = 0;
+            break;
+          }
+          val = line;
+        }
+      }
+      continue;
+    }
     if (!strcmp(key, "source")) {
       int multi = *val == '(';
       for (;;) {
