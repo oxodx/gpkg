@@ -55,7 +55,7 @@ jobs:
             "$root/src" \
             "$root/var/lib/gpkg/repo"
 
-          sudo cp main.c Makefile chroot-build \
+          sudo cp main.c Makefile chroot-build gpkg-gc.py \
             "$root/src/"
 
           sudo cp -R packages \

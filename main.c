@@ -919,6 +919,9 @@ static void usage(void) {
   puts(GREEN "      (default)         " RESET
     " Install a package");
 
+  puts(GREEN "  -g, --gc              " RESET
+    " Collect obsolete store entries (-n previews)");
+
   puts(GREEN "  -S, --sync            " RESET
     " Synchronize package database");
 
@@ -976,6 +979,7 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
   static const struct option options[] = {
+    {"gc",               no_argument, NULL, 'g'},
     {"sync",             no_argument, NULL, 'S'},
     {"update",           no_argument, NULL, 'u'},
     {"remove",           no_argument, NULL, 'r'},
@@ -1003,7 +1007,7 @@ int main(int argc, char **argv) {
   }
 
   while ((option = getopt_long(
-      argc, argv, "SurslQnyfmdvh",
+      argc, argv, "gSurslQnyfmdvh",
       options, NULL)) != -1) {
 
     switch (option) {
@@ -1052,6 +1056,40 @@ int main(int argc, char **argv) {
   }
 
   char *name = argv[optind];
+
+  if (operation == 'g') {
+    if (name || refresh || force || tools ||
+        verbose || debugBuild)
+      goto invalid;
+
+    if (!dry) {
+      if (geteuid()) {
+        fprintf(stderr, RED "       Error" RESET
+          " Root privileges required.\n");
+        return 1;
+      }
+
+      if (lockDatabase())
+        return 1;
+
+      if (fcntl(lockFd, F_SETFD, 0) < 0) {
+        perror("lock");
+        return 1;
+      }
+    }
+
+    execl(
+      "/usr/bin/python3",
+      "python3",
+      "-I",
+      HELPER "-gc",
+      dry ? "preview" : yes ? "yes" : "ask",
+      (char *)NULL
+    );
+
+    perror("gpkg gc");
+    return 1;
+  }
 
   if (refresh && operation && operation != 'u') {
     fprintf(stderr, RED "       Error" RESET

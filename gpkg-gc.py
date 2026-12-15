@@ -1,0 +1,168 @@
+import os
+import re
+import shutil
+import stat
+import sys
+
+from pathlib import Path
+
+db = Path("/var/lib/gpkg")
+store = db / "store"
+
+key = r"[0-9a-f]{64}"
+pkg = r"[A-Za-z0-9_+-][A-Za-z0-9_.+-]{0,62}"
+
+
+def show(label, text, color=32):
+    print(
+        f"\033[1;{color}m{label:>12}\033[0m {text}",
+        flush=True
+    )
+
+
+def kind(path):
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return 0
+
+
+def children(path):
+    if not kind(path):
+        return []
+
+    if not stat.S_ISDIR(kind(path)):
+        raise ValueError(f"Expected directory: {path}")
+
+    return sorted(path.iterdir())
+
+
+def collect(mode):
+    entries = children(store)
+
+    pins = set()
+
+    # Protect dependencies used by retry transactions.
+    for target in children(store / ".retry"):
+        for ref in children(target):
+            pins.add(ref.name)
+
+    builds = {}
+    garbage = []
+    refs = {}
+
+    # Discover recognized store entries.
+    for p in entries:
+        if not stat.S_ISDIR(kind(p)):
+            continue
+
+        if re.fullmatch(
+            rf"(failed-{pkg}-|\.damaged-{pkg}-|\.pending\.)[A-Za-z0-9]{{8}}",
+            p.name
+        ):
+            garbage.append(p)
+            continue
+
+        if re.fullmatch(rf"{key}-{pkg}", p.name):
+            if all(
+                stat.S_ISDIR(kind(p / d))
+                for d in ("src", "build", "out")
+            ):
+                builds[p] = p.name[65:]
+
+    # Read derivation references.
+    for ref in children(store / ".keys"):
+        if not re.fullmatch(key, ref.name):
+            continue
+
+        if not stat.S_ISREG(kind(ref)):
+            raise ValueError(f"Invalid index: {ref}")
+
+        row = ref.read_text().split()
+
+        if len(row) != 3 or not all(
+            re.fullmatch(key, value)
+            for value in row
+        ):
+            raise ValueError(f"Invalid index: {ref}")
+
+        refs.setdefault(row[0], []).append(ref)
+
+    # Preserve the latest indexed build of each package.
+    newest = {}
+
+    for p, name in builds.items():
+        links = refs.get(p.name[:64], [])
+
+        if links:
+            rank = max(
+                f.stat().st_mtime_ns
+                for f in links
+            )
+
+            newest[name] = max(
+                (rank, p),
+                newest.get(name, (-1, p))
+            )
+
+    # Protect installed packages and retry dependencies.
+    for p, name in builds.items():
+        if name in pins or kind(db / name):
+            continue
+
+        if name not in newest or newest[name][1] != p:
+            garbage.append(p)
+
+    if not garbage:
+        show("Done", "Nothing to collect.")
+        return
+
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise ValueError("Safe directory removal unavailable")
+
+    # Refuse to traverse mounted filesystems.
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        mount = line.split()[4]
+
+        if mount.startswith(str(store) + "/"):
+            raise ValueError(
+                f"Unmount {mount} before cleanup"
+            )
+
+    for p in garbage:
+        show("Collect", p.name, 33)
+
+    if mode == "preview":
+        show("Dry run", "No files removed.", 33)
+        return
+
+    if mode != "yes":
+        answer = input(
+            "\033[1;33m     Confirm\033[0m "
+            "Remove listed entries? [y/N] "
+        )
+
+        if answer.strip().lower() not in ("y", "yes"):
+            show("Cancelled", "No files removed.", 33)
+            return
+
+    keep = {
+        p.name[:64]
+        for p in builds.keys() - set(garbage)
+    }
+
+    for p in garbage:
+        shutil.rmtree(p)
+
+        if p in builds and p.name[:64] not in keep:
+            for ref in refs.pop(p.name[:64], []):
+                ref.unlink()
+
+    show("Done", "Garbage collection complete.")
+
+
+try:
+    collect(sys.argv[1])
+except (OSError, ValueError, EOFError, KeyboardInterrupt) as error:
+    show("Error", str(error) or "Interrupted", 31)
+    sys.exit(1)

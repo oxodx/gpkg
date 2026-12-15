@@ -13,10 +13,11 @@ install: gpkg
 	if [ -z "$(DESTDIR)" ]; then bash ./chroot-build --init; fi
 	install -Dm755 gpkg $(DESTDIR)$(PREFIX)/bin/gpkg
 	install -Dm755 chroot-build $(DESTDIR)$(PREFIX)/libexec/gpkg-build
+	install -Dm644 gpkg-gc.py $(DESTDIR)$(PREFIX)/libexec/gpkg-build-gc
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/gpkg
-	rm -f $(DESTDIR)$(PREFIX)/libexec/gpkg-build
+	rm -f $(DESTDIR)$(PREFIX)/libexec/gpkg-build $(DESTDIR)$(PREFIX)/libexec/gpkg-build-gc
 
 clean:
 	rm -f gpkg
