@@ -1,5 +1,5 @@
 name=cargo-c
-version=0.10.24
+version=0.10.28
 source=("https://github.com/lu-zero/$name/archive/v$version/$name-$version.tar.gz")
 depends=()
 makedepends=(rustc)
