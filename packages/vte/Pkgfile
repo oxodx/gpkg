@@ -1,0 +1,19 @@
+name=vte
+version=0.84.1
+source="https://gitlab.gnome.org/GNOME/$name/-/archive/$version/$name-$version.tar.gz"
+depends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build || true
+  cd build
+
+  meson setup --prefix=/usr --buildtype=release ..
+  
+  ninja -j"$(nproc)"
+  
+  DESTDIR="$PKG" ninja install
+  rm -v "$PKG/etc/profile.d/vte."*
+}
+
