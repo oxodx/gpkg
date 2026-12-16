@@ -1,6 +1,7 @@
 name=librsvg
-version=2.63.4
+version=2.63.5
 source=("https://download.gnome.org/sources/$name/2.63/$name-$version.tar.xz")
+sha256=("66c5f04477d5a7b12da2d14fc7d7f4773b43ad3db77746d97d5d4c53c9858b2d")
 depends=(cairo cargo-c)
 
 build() {
@@ -8,8 +9,8 @@ build() {
 
   export PATH="/opt/rustc/bin:$PATH"
 
-  sed -e "/OUTDIR/s|,| / 'librsvg-2.63.4', '--no-namespace-dir',|" \
-      -e '/output/s|Rsvg-2.0|librsvg-2.63.4|'                      \
+  sed -e "/OUTDIR/s|,| / 'librsvg-2.63.5', '--no-namespace-dir',|" \
+      -e '/output/s|Rsvg-2.0|librsvg-2.63.5|'                      \
       -i doc/meson.build
 
   mkdir build || true
