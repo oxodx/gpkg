@@ -1,0 +1,17 @@
+name=libuv
+version=1.52.1
+source=("https://dist.libuv.org/dist/v$version/$name-v$version.tar.gz")
+sha256=("66d511b9e6e334c0e62279eb234fbfb2b3110b1479c09b95b44c7afca8cff9e7 ")
+depends=()
+makedepends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  sh autogen.sh
+  ./configure --prefix=/usr --disable-static
+  
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
