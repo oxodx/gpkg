@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import tomllib
+
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+os.chdir(Path(__file__).resolve().parent)
+sys.path.insert(0, str(Path("tools").resolve()))
+
+from feeds import arch, candidate
+from recipes import apply_sums, check_source, rewrite
+
+
+CONFIG = Path("updates.toml")
+PLAN = Path("gpkg-plan.json")
+
+rules = tomllib.loads(CONFIG.read_text())
+
+paths = {
+    p.parent.name: p
+    for p in sorted(Path("packages").glob("*/Pkgfile"))
+    if re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9_.+-]*",
+        p.parent.name
+    )
+}
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def render(text, item):
+    return apply_sums(rewrite(text, item), item)
+
+
+def apply(items):
+    pending = {}
+
+    for item in items:
+        p = paths[item["name"]]
+        text = p.read_text()
+
+        if sha(text) == item["result"]:
+            continue
+
+        if sha(text) != item["base"] or p in pending:
+            sys.exit(
+                f"{p} changed or duplicated. Regenerate the plan."
+            )
+
+        result = render(text, item)
+
+        if sha(result) != item["result"]:
+            sys.exit(f"{p} result mismatch")
+
+        pending[p] = result
+
+    for p, text in pending.items():
+        p.write_text(text)
+        print(f"Updated {p}")
+
+
+def scan(names, mode):
+    versions = None
+    items = []
+    errors = 0
+
+    for name in names:
+        try:
+            rule = rules.get(name, {})
+            source = rule.get("source", "arch")
+
+            if source == "manual":
+                print(f"{name:24} manual")
+                continue
+
+            text = paths[name].read_text()
+
+            old = re.search(
+                r"^version=(\S+)$",
+                text,
+                re.M
+            )[1]
+
+            if (
+                source in ("arch", "node-lts")
+                and versions is None
+            ):
+                versions = arch()
+
+            item = candidate(
+                name,
+                old,
+                versions,
+                rule
+            )
+
+            if not item:
+                print(f"{name:24} {old}")
+                continue
+
+            print(f"{name:24} {old} -> {item['new']}")
+
+            if mode == "check":
+                continue
+
+            updated = rewrite(text, item)
+
+            check_source(updated, item)
+
+            if item.get("checksum_error") and mode != "ci":
+                raise ValueError("Could not lock checksums")
+
+            result = (
+                updated
+                if item.get("checksum_error")
+                else apply_sums(updated, item)
+            )
+
+            item.update(
+                base=sha(text),
+                result=sha(result)
+            )
+
+            items.append(item)
+
+        except Exception as exc:
+            print(
+                f"::warning::{name}: {exc}",
+                file=sys.stderr
+            )
+            errors += 1
+
+    if mode == "ci":
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print(
+                "updates=" + json.dumps(
+                    items,
+                    sort_keys=True,
+                    separators=(",", ":")
+                ),
+                file=out
+            )
+
+    elif errors:
+        sys.exit(f"{errors} failed checks. No plan written.")
+
+    elif mode == "lock":
+        tmp = Path(".gpkg-plan.tmp")
+
+        tmp.write_text(
+            json.dumps(
+                items,
+                indent=2,
+                sort_keys=True
+            ) + "\n"
+        )
+
+        tmp.replace(PLAN)
+
+        print(f"Locked {len(items)} updates in {PLAN}")
+
+
+parser = argparse.ArgumentParser(
+    description="Check gpkg package releases"
+)
+
+parser.add_argument(
+    "mode",
+    choices=[
+        "check",
+        "lock",
+        "apply",
+        "ci",
+        "ci-apply"
+    ],
+    nargs="?",
+    default="check"
+)
+
+parser.add_argument(
+    "packages",
+    nargs="*"
+)
+
+args = parser.parse_args()
+
+names = sorted(
+    set(args.packages) or paths.keys()
+)
+
+for name in names:
+    if name not in paths:
+        parser.error(f"Unknown package {name}")
+
+if args.mode == "ci-apply":
+    apply([json.loads(os.environ["UPDATE"])])
+
+elif args.mode == "apply":
+    if not PLAN.exists():
+        sys.exit("Run ./gpkg-check lock first.")
+
+    plan = json.loads(PLAN.read_text())
+
+    if set(args.packages) - {x["name"] for x in plan}:
+        parser.error("Requested package missing from plan")
+
+    apply([
+        x for x in plan
+        if x["name"] in names
+    ])
+
+else:
+    scan(names, args.mode)

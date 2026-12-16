@@ -1,0 +1,51 @@
+# gpkg package update configuration
+#
+# Unlisted packages default to Arch Linux core/extra.
+#
+# Supported sources:
+#   arch
+#   github
+#   regex
+#   mozilla-esr
+#   go
+#   sqlite
+#   node-lts
+#   manual
+
+[gpkg]
+source = "manual"
+
+[glslc]
+package = "shaderc"
+
+[libaom]
+package = "aom"
+
+[libwnck]
+package = "libwnck3"
+
+[tiff]
+package = "libtiff"
+
+[vte]
+package = "vte3"
+
+[rustc]
+package = "rust"
+
+[firefox]
+source = "mozilla-esr"
+
+[go]
+source = "go"
+
+[sqlite]
+source = "sqlite"
+
+[nodejs]
+source = "node-lts"
+
+[hello]
+source = "regex"
+url = "https://ftp.gnu.org/gnu/hello/"
+pattern = 'hello-([0-9.]+)\.tar\.gz'

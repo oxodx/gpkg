@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
 
       - name: Apply proposed package update
-        run: python3 .github/updates.py --apply
+        run: ./gpkg-check ci-apply
 
       - name: Bootstrap disposable Ubuntu root
         run: |
@@ -265,7 +265,7 @@ jobs:
       - name: Apply proposed package update
         env:
           CHECKSUM_DRAFT: "1"
-        run: python3 .github/updates.py --apply
+        run: ./gpkg-check ci-apply
 
       - name: Create pull request
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03

@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Check package versions
         id: scan
-        run: python3 .github/updates.py
+        run: ./gpkg-check ci
 
   propose:
     needs: scan
