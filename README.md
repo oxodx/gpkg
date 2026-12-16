@@ -14,6 +14,22 @@
 
 ---
 
+## Contents
+
+- [Introduction](#introduction)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Pkgfile Format](#pkgfile-format)
+- [Package Store](#package-store)
+- [Garbage Collection](#garbage-collection)
+- [Build Isolation](#build-isolation)
+- [Package Updates](#package-updates)
+- [Continuous Integration](#continuous-integration)
+- [Filesystem Layout](#filesystem-layout)
+- [Roadmap](#roadmap)
+
+---
+
 ## Introduction
 
 gpkg builds Linux packages from small Bash recipes, each saved as a `Pkgfile`.
@@ -74,305 +90,284 @@ dependencies are installed on the host by default.
 
 ## Usage
 
-```bash
-gpkg [options] [package]
+```text
+gpkg [options] [package ...]
 ```
 
-Installing a package is the default operation. Short options can be
-combined to perform multiple operations in a single command.
+Install packages by passing their names directly. Options can be combined.
+
+```bash
+sudo gpkg hello
+sudo gpkg -S hello ninja meson
+sudo gpkg -Su
+```
 
 ### Operations
 
-| Short | Long | Description |
-| :---: | :--- | :--- |
-| | | Install the specified package |
+| Option | Long option | Description |
+| :--- | :--- | :--- |
+| | | Install one or more packages |
 | `-S` | `--sync` | Synchronize the package repository |
 | `-u` | `--update` | Upgrade installed packages using local recipes |
 | `-r` | `--remove` | Remove an installed package |
-| `-s` | `--search` | Search available packages or list all |
+| `-s` | `--search` | Search available packages |
 | `-l` | `--installed` | List installed packages |
-| `-Q` | `--info` | Display package information |
-| `-g` | `--gc` | Collect obsolete package store entries |
+| `-Q` | `--info` | Show package information |
+| `-g` | `--gc` | Collect obsolete store entries |
 
 ### Options
 
-| Short | Long | Description |
-| :---: | :--- | :--- |
-| `-n` | `--dry-run` | Preview a transaction without making changes |
-| `-y` | `--yes` | Automatically accept confirmation prompts |
-| `-f` | `--force` | Force installation while allowing cache reuse |
-| `-c` | `--clean` | Bypass the requested package's cached output |
+| Option | Long option | Description |
+| :--- | :--- | :--- |
+| `-n` | `--dry-run` | Preview a transaction using local recipes |
+| `-y` | `--yes` | Skip confirmation prompts |
+| `-f` | `--force` | Retry an installation using valid cached outputs |
+| `-c` | `--clean` | Bypass the requested package's build cache |
 | `-m` | `--with-makedepends` | Install build dependencies on the host |
-| `-d` | `--debug` | Preserve temporary build directories on failure |
-| `-v` | `--verbose` | Display complete build output |
-| `-h` | `--help` | Display the help menu |
+| `-d` | `--debug` | Retain failed build environments |
+| `-v` | `--verbose` | Stream complete build output |
+| `-h` | `--help` | Display help |
 
-### Examples
+### Installing packages
 
 ```bash
-# Synchronize the package repository
-sudo gpkg -S
-
-# Upgrade installed packages
-sudo gpkg -u
-
-# Synchronize and upgrade
-sudo gpkg -Su
-
-# Perform an unattended upgrade
-sudo gpkg -Suy
-
-# Install a package
 sudo gpkg hello
-
-# Synchronize before installing
-sudo gpkg -S hello
-
-# Upgrade the system and install a package
-sudo gpkg -Su hello
-
-# Retry an installation using cached outputs
-sudo gpkg -f hello
-
-# Force a clean rebuild
-sudo gpkg -cf hello
-
-# Synchronize and force a clean rebuild
-sudo gpkg -Scf hello
-
-# Include build dependencies on the host
-sudo gpkg -m hello
-
-# Remove a package
-sudo gpkg -r hello
-
-# Search available packages
-gpkg -s hello
-
-# List available packages
-gpkg -s
-
-# List installed packages
-gpkg -l
-
-# Display package information
-gpkg -Q hello
-
-# Preview an installation
-gpkg -n hello
-
-# Preview available upgrades
-gpkg -un
-
-# Preview garbage collection
-sudo gpkg -gn
-
-# Run garbage collection
-sudo gpkg -g
-
-# Debug an installation
-sudo gpkg -dv hello
+sudo gpkg ninja meson cmake
+sudo gpkg -S firefox
+sudo gpkg -Sy firefox
 ```
 
-### Synchronization
+Multiple packages share a single repository synchronization. gpkg checks
+their dependency trees before processing each requested package separately.
+Duplicate package arguments are ignored.
 
-Repository synchronization and package upgrades are independent
-operations.
+Completed installations remain installed if a later transaction fails.
 
-| Command | Synchronizes | Upgrades |
-| :--- | :---: | :---: |
-| `gpkg -S` | Yes | No |
-| `gpkg -u` | No | Yes |
-| `gpkg -Su` | Yes | Yes |
-| `gpkg -un` | No | Preview |
+### Synchronization and upgrades
 
-The local repository is stored under `/var/lib/gpkg/repo`.
+| Command | Action |
+| :--- | :--- |
+| `sudo gpkg -S` | Synchronize the repository |
+| `sudo gpkg -u` | Upgrade using the local repository |
+| `sudo gpkg -Su` | Synchronize and upgrade |
+| `sudo gpkg -Suy` | Synchronize and upgrade without confirmation |
+| `sudo gpkg -Su hello` | Synchronize, upgrade and process hello |
+| `gpkg -un` | Preview available upgrades |
 
-Dry runs always use the local repository and never perform a network
-synchronization, even when combined with `-S`.
+Synchronization and upgrades are independent operations. `-u` never
+implicitly synchronizes the repository.
 
-### Forced installations and clean builds
+Dry runs use existing local recipes, even when combined with `-S`.
 
-The `-f` and `-c` flags control separate parts of an installation.
+### Searching and querying
 
-| Command | Force installation | Reuse target cache | Reuse dependency cache |
+```bash
+gpkg -s
+gpkg -s xfce
+gpkg -Q mesa
+gpkg -l
+```
+
+### Rebuilding packages
+
+```bash
+sudo gpkg -f mesa
+sudo gpkg -c mesa
+sudo gpkg -cf mesa
+sudo gpkg -Scfy mesa
+```
+
+| Option | Allow reinstall | Use target cache | Use dependency cache |
 | :--- | :---: | :---: | :---: |
-| `gpkg hello` | No | Yes | Yes |
-| `gpkg -f hello` | Yes | Yes | Yes |
-| `gpkg -c hello` | No | No | Yes |
-| `gpkg -cf hello` | Yes | No | Yes |
+| Default | No | Yes | Yes |
+| `-f` | Yes | Yes | Yes |
+| `-c` | No | No | Yes |
+| `-cf` | Yes | No | Yes |
 
-Use `-f` to retry an installation or reinstall a package from a valid
-cached output.
+Use `-f` to retry an installation with existing cached outputs.
 
-Use `-c` to request a fresh build of the specified package. An already
-installed package still requires `-f`.
+Use `-cf` when you explicitly want to rebuild an installed package
+from scratch. Its dependencies remain eligible for reuse.
 
-Use `-cf` to force a fresh build regardless of installation status.
+Neither option performs garbage collection.
 
-Neither flag removes existing store entries or cleans the repository.
-Dependencies remain eligible for cache restoration in every case.
+### Removing packages
 
-When combined with `-u`, these flags apply to the explicitly requested
-package after the system upgrade pass.
+```bash
+sudo gpkg -r hello
+```
 
-### Transactions
+Removing a package leaves its build artifacts in the store until they
+become eligible for garbage collection.
 
-Before installation, gpkg resolves dependencies and displays the
-transaction plan.
+### Transaction preview
+
+```bash
+gpkg -n mesa
+```
 
 ```text
- Chroot only python                   3.15.3       Stored
- Chroot only ninja                    1.13.2       Stored
- Chroot only meson                    1.12.1       Stored
-        Host adwaita-icon-theme       51.0         Build
-     Confirm Install adwaita-icon-theme? [y/N]
+Chroot only curl                     8.24.0       Stored
+Chroot only nettle                   4.0          Stored
+Chroot only libarchive               3.8.9        Stored
+Chroot only cmake                    4.4.2        Stored
+Chroot only llvm                     23.1.7       Stored
+Chroot only rustc                    1.100.1      Stored
+       Host mesa                     26.1.7       Check
 ```
 
-| Destination | Description |
+| Destination | Meaning |
 | :--- | :--- |
 | `Host` | Selected for installation on the host |
-| `Chroot only` | Available inside the build environment |
+| `Chroot only` | Required inside the build environment |
 
-| Action | Description |
+| Status | Meaning |
 | :--- | :--- |
-| `Build` | No matching stored entry was identified during planning |
-| `Stored` | A potentially reusable store entry exists |
-| `Rebuild` | Cache restoration has been explicitly disabled |
-| `Unknown` | The store index could not be fully inspected |
+| `Stored` | An indexed dependency exists for the requested version |
+| `Build` | No matching version index was found |
+| `Check` | The requested package requires cache evaluation |
+| `Rebuild` | The requested package's cache will be bypassed |
+| `Unknown` | Cache information could not be determined |
 
-Cache availability is verified during execution. A stored package may
-still require rebuilding if its inputs have changed.
+The preview reads cache metadata. The build helper verifies the actual
+stored output during restoration.
 
 ### Debugging
 
-By default, gpkg displays the last three lines of build output.
-
-Use `-v` to stream the complete output or `-d` to retain the temporary
-build environment when a transaction fails.
-
 ```bash
-sudo gpkg -dv hello
+sudo gpkg -v mesa
+sudo gpkg -dv mesa
+sudo less /var/log/gpkg/build.log
 ```
+
+By default, gpkg displays a compact rolling build log. Use `-v` for
+complete output and `-d` to retain failed temporary environments.
 
 | Path | Purpose |
 | :--- | :--- |
 | `/var/log/gpkg/build.log` | Latest build log |
 | `/var/log/gpkg/.sync.log` | Repository synchronization log |
-| `/var/tmp/gpkg.XXXXXX/` | Temporary transaction directory |
-| `/var/lib/gpkg/store/` | Persistent package artifacts |
-
-```bash
-sudo less /var/log/gpkg/build.log
-sudo tail -f /var/log/gpkg/build.log
-```
+| `/var/tmp/gpkg.XXXXXXXX` | Temporary build environment |
 
 ---
 
 ## Pkgfile Format
 
-Each recipe lives in `packages/<name>/Pkgfile`. Put metadata before
-`build()`. The host reads literal names, versions and dependency arrays.
-Bash expands the source expressions inside the chroot.
+Every package is described by a Bash recipe under
+`packages/<name>/Pkgfile`.
+
+```text
+packages/
+└── hello/
+    └── Pkgfile
+```
+
+### Example
 
 ```bash
 name=hello
-version=2.12.1
-source=("https://ftp.gnu.org/gnu/hello/hello-${version}.tar.gz")
-sha256=("SKIP")
+version=2.12.3
+source=("https://ftp.gnu.org/gnu/$name/$name-$version.tar.gz")
+sha256=("0d5f60154382fee10b114a1c34e785d8b1f492073ae2d3a6f7b147687b366aa0")
 depends=()
 makedepends=()
 
 build() {
-  cd "$SRC/hello-$version"
+  cd "$SRC/$name-$version"
+
   ./configure --prefix=/usr
+
   make -j"$(nproc)"
+
   make DESTDIR="$PKG" install
 }
 ```
 
+### Metadata
+
+| Field | Description |
+| :--- | :--- |
+| `name` | Package name |
+| `version` | Package version |
+| `source` | Remote archives or local source files |
+| `sha256` | SHA-256 checksum for each source |
+| `depends` | Runtime dependencies |
+| `makedepends` | Build-time dependencies |
+| `build()` | Commands used to build and stage the package |
+
+Keep package names, versions and dependency arrays literal so gpkg can
+read them during dependency resolution.
+
 ### Sources
 
-`source` accepts a single string or a Bash array. Place local files next to
-the Pkgfile and reference them by filename. For a recipe that ships a patch,
-use an array.
-
-```bash
-source=(
-  "https://ftp.gnu.org/gnu/hello/hello-${version}.tar.gz"
-  "fix-build.patch"
-)
-sha256=("SKIP" "SKIP")
-```
-
-gpkg copies each input into the build directory and extracts recognized tar
-archives there. Local patches are available as `$SRC/fix-build.patch`.
-Apply them explicitly in `build()`. Check the archive's top-level directory
-before writing the first `cd`, since capitalization matters.
-
-### Source verification
-
-Every Pkgfile must explicitly declare `sha256`.
-
-The checksum is verified after downloading or copying the source
-and before extracting its contents.
+A package can declare a single source or multiple sources.
 
 ```bash
 source="https://example.org/$name-$version.tar.xz"
-sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 ```
-
-Replace the example digest with the actual SHA-256 checksum of the
-source archive.
-
-Multiple sources require one checksum per entry, in the same order.
 
 ```bash
 source=(
   "https://example.org/$name-$version.tar.xz"
   "fix-build.patch"
+  "application.desktop"
 )
+```
 
+Place local files alongside the Pkgfile.
+
+```text
+packages/example/
+├── Pkgfile
+├── fix-build.patch
+└── application.desktop
+```
+
+gpkg downloads or copies the sources, verifies their checksums and
+extracts supported archives into `$SRC`.
+
+Apply patches explicitly inside `build()`.
+
+### Checksums
+
+Every recipe must declare `sha256`.
+
+```bash
+sha256="0d5f60154382fee10b114a1c34e785d8b1f492073ae2d3a6f7b147687b366aa0"
+```
+
+Multiple sources require one checksum per entry in matching order.
+
+```bash
 sha256=(
-  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  "0d5f60154382fee10b114a1c34e785d8b1f492073ae2d3a6f7b147687b366aa0"
+  "SKIP"
   "SKIP"
 )
 ```
 
-Generate a checksum from a trusted local file using:
+Generate a hexadecimal checksum from a trusted source file.
 
 ```bash
-sha256sum hello-2.12.1.tar.gz
+sha256sum hello-2.12.3.tar.gz
 ```
 
-Whenever possible, compare against a checksum published by the
-upstream project.
-
-To explicitly disable verification for a source:
-
-```bash
-sha256=SKIP
-```
-
-Recipes without source files must also declare `sha256=SKIP`.
-
-| Value | Result |
+| Value | Behavior |
 | :--- | :--- |
-| Valid SHA-256 digest | Verify source |
-| `SKIP` | Skip verification |
+| 64 hexadecimal characters | Verify the source |
+| `SKIP` | Explicitly skip verification |
 | Missing declaration | Reject |
 | Empty declaration | Reject |
-| Malformed digest | Reject |
+| Invalid checksum | Reject |
 | Checksum mismatch | Reject |
 | Incorrect number of checksums | Reject |
 
-> [!WARNING]
-> `SKIP` disables source integrity verification for the corresponding
-> input. Use it only when you intentionally accept unverified sources.
+Recipes without source files must explicitly declare `sha256=SKIP`.
 
-Source checksums and package store hashes serve separate purposes.
-Source checksums validate recipe inputs. Store hashes identify the
-resulting build artifacts.
+> [!WARNING]
+> `SKIP` disables integrity verification for that source. Prefer verified
+> upstream checksums whenever available. Investigate unexpected checksum
+> changes before accepting them.
 
 ### Dependencies
 
@@ -381,139 +376,211 @@ depends=(libnotify)
 makedepends=(meson ninja)
 ```
 
-Use package names from the gpkg repository. Put libraries and programs needed
-at runtime in `depends`. Put tools needed only to produce the package in
-`makedepends`. Dependencies reached exclusively through a build tool stay
-inside the chroot by default. If a runtime dependency also needs one of them,
-gpkg includes it in the host installation plan.
+Runtime dependencies are installed on the host when required.
+
+Build dependencies and their exclusively build-time dependency trees
+remain inside the chroot by default.
+
+To explicitly install build dependencies on the host, use `-m`.
+
+```bash
+sudo gpkg -m example
+```
 
 ### Build function
 
-| Variable | Chroot path | Purpose |
-| --- | --- | --- |
-| `$SRC` | `/gpkg/<name>/build` | Working directory with source copies and extracted trees |
-| `$PKG` | `/gpkg/<name>/pkg` | Staging root for the files to install |
-| `$HOME` | `/gpkg/<name>/home` | Temporary home for build tools |
+| Variable | Path inside the chroot | Purpose |
+| :--- | :--- | :--- |
+| `$SRC` | `/gpkg/<name>/build` | Extracted sources and working files |
+| `$PKG` | `/gpkg/<name>/pkg` | Staged installation |
+| `$HOME` | `/gpkg/<name>/home` | Temporary build home |
 
-Configure the final prefix as `/usr` and stage the installation under
-`$PKG`. For example, `$PKG/usr/bin/hello` becomes `out/usr/bin/hello` in
-the store and `/usr/bin/hello` on the host when selected for installation.
+Always stage installed files under `$PKG`.
+
+#### Autotools
+
+```bash
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr
+  make -j"$(nproc)"
+  make DESTDIR="$PKG" install
+}
+```
+
+#### Meson
+
+```bash
+build() {
+  cd "$SRC/$name-$version"
+
+  meson setup build \
+    --prefix=/usr \
+    --buildtype=release
+
+  meson compile -C build
+  DESTDIR="$PKG" meson install -C build
+}
+```
+
+#### CMake
+
+```bash
+build() {
+  cd "$SRC/$name-$version"
+
+  cmake -S . -B build \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_BUILD_TYPE=Release
+
+  cmake --build build -j"$(nproc)"
+  DESTDIR="$PKG" cmake --install build
+}
+```
+
+#### Installing individual files
+
+```bash
+install -Dm755 example "$PKG/usr/bin/example"
+install -Dm644 example.desktop "$PKG/usr/share/applications/example.desktop"
+```
+
+Include the destination filename when using `install -D` so missing
+directories are created correctly.
 
 ---
 
 ## Package Store
 
+gpkg uses persistent, content-addressed storage.
+
+Every completed build receives a SHA-256 digest calculated from its
+sources, build artifacts, staged output and saved file permissions.
+
 ```text
 /var/lib/gpkg/store/
 ├── <sha256>-hello/
 │   ├── src/
-│   │   └── hello-2.12.1.tar.gz
+│   │   └── hello-2.12.3.tar.gz
 │   ├── build/
-│   │   ├── hello-2.12.1.tar.gz
-│   │   └── hello-2.12.1/
-│   └── out/
-│       └── usr/bin/hello
-└── failed-python-<id>/
+│   │   └── hello-2.12.3/
+│   ├── out/
+│   │   └── usr/bin/hello
+│   └── .modes
+└── failed-mesa-XXXXXXXX/
     ├── src/
     ├── build/
     └── out/
 ```
 
-`src/` holds the original inputs. `build/` keeps the working tree, including
-any object files and logs left by the recipe. `out/` mirrors the staged
-installation tree.
+| Directory | Contents |
+| :--- | :--- |
+| `src/` | Original downloads and local input files |
+| `build/` | Extracted sources, object files and intermediate artifacts |
+| `out/` | Complete staged installation tree |
+| `.modes` | Saved file permissions |
 
-### Content-addressed storage
+Completed entries are read-only by default. Host installations receive
+separate copies of the selected output files.
 
-Each successful build receives a SHA-256 digest calculated from its
-source files, build artifacts, staged output and saved file permissions.
+The terminal displays shortened hashes. Store directories use the
+complete SHA-256 digest.
 
-The terminal displays the first 12 hexadecimal characters of the digest.
-The store directory uses the complete 64-character hash.
+Two builds of the same version can produce different store entries
+when their contents differ.
 
-Completed entries are read-only by default. Files selected for host
-installation are copied separately.
+### Cache behavior
 
-Two builds of the same package version can produce different store
-entries when their contents differ.
+Dependencies are looked up by package name and version. Matching
+outputs are verified before being restored into the chroot.
 
-### Build cache
-
-gpkg maintains an index of reusable build outputs inside the package
-store.
-
-Cache validation accounts for recipe contents, source inputs, dependency
+The explicitly requested package uses additional build inputs when
+evaluating its cache, including recipe contents, sources, dependency
 outputs and build environment information.
 
-```text
-      Cached python                   69d234cb4ceb
-      Cached ninja                    a717c9c1470e
-      Stored meson                    0722f87fdfa3
-      Reused adwaita-icon-theme       4f5c21390b8c
-        Done Transaction completed successfully.
-```
+Unpinned remote sources may require downloading before cache lookup
+can complete.
 
-| Status | Description |
+| Result | Meaning |
 | :--- | :--- |
 | `Cached` | A verified output was restored without compilation |
-| `Stored` | A new build was added to the store |
-| `Reused` | A completed build matched an existing store entry |
-| `Failed` | An incomplete build was retained for inspection |
+| `Stored` | A newly completed build was saved |
+| `Reused` | The completed build matched an existing store entry |
+| `Failed` | An incomplete build was retained |
 
 A clean build can still produce `Reused` when its resulting contents
-match an existing entry.
+match an existing store entry.
 
-### Retrying failed transactions
+> [!IMPORTANT]
+> Dependency reuse is version-based. A recipe change that keeps the
+> same version may continue to reuse an older dependency output.
+> Update the package version when a change requires dependent builds
+> to receive a new output.
 
-Successful dependencies are stored individually as the transaction
+### Retrying failed builds
+
+Successful dependencies are saved individually as a transaction
 progresses.
 
-If Meson fails after Python and Ninja have successfully built, those
-completed dependencies remain available for subsequent attempts.
+If Rust builds successfully and Mesa subsequently fails, the completed
+Rust output remains available for the next transaction.
 
 ```bash
-sudo gpkg meson
+sudo gpkg -f mesa
 ```
 
-gpkg attempts to restore matching dependencies during the next
-transaction.
+Retrying can reuse successful dependency outputs. Failed compilation
+processes start again.
 
-Source downloads may still be required to validate cache inputs.
-Retrying a transaction does not resume a failed compiler process.
+### Inspecting the store
 
-### Store layout
+```bash
+sudo ls /var/lib/gpkg/store
+sudo du -h --max-depth=1 /var/lib/gpkg/store
+sudo find /var/lib/gpkg/store -maxdepth 1 -name 'failed-*'
+```
+
+### Diagnosing unexpected rebuilds
+
+```bash
+sudo grep -E '^(Checking|Building|Restored|Failed command)' \
+  /var/log/gpkg/build.log
+```
+
+```text
+Checking llvm
+Restored llvm from store
+Checking rustc
+Restored rustc from store
+Checking mesa
+Building mesa in chroot
+```
+
+The build log records which packages were actually restored or compiled.
+A missing or invalid cached output can trigger a rebuild even when a
+matching index was visible during the preview.
+
+Inspect the log before starting another transaction, since the next
+build replaces it.
+
+### Internal layout
 
 | Path | Purpose |
 | :--- | :--- |
-| `store/<hash>-<name>/` | Completed package |
+| `store/<hash>-<name>/` | Completed build |
 | `store/failed-<name>-<id>/` | Failed build |
-| `store/.keys/` | Build cache index |
+| `store/.keys/` | Cache index |
 | `store/.retry/` | Dependency references for retries |
 | `store/.pending.*/` | Entries being published |
 | `store/.damaged-*/` | Quarantined damaged entries |
-
-### Inspecting a failed build
-
-```bash
-sudo less /var/log/gpkg/build.log
-sudo find /var/lib/gpkg/store -maxdepth 1 -name 'failed-*'
-sudo du -h --max-depth=1 /var/lib/gpkg/store
-```
-
-Check the log before starting another build, since gpkg replaces it on the
-next transaction. If a download fails, `src/` may contain a partial file
-while `build/` and `out/` are still empty. If compilation fails, look in
-`build/` for the compiler output and configuration logs.
-
-The store is root-only by default. Removing a package leaves its store
-entries intact.
 
 ---
 
 ## Garbage Collection
 
-Build artifacts accumulate over time. gpkg provides a garbage collector
-to reclaim storage occupied by obsolete entries.
+Build artifacts accumulate over time. Garbage collection removes
+obsolete and unprotected store entries.
 
 ### Preview
 
@@ -522,7 +589,7 @@ sudo gpkg -gn
 ```
 
 ```text
-     Collect failed-python-XfdcZlPj
+     Collect failed-mesa-XfdcZlPj
      Collect failed-rustc-a8Fj3kLm
      Dry run Would free ~8.42 GiB.
 ```
@@ -534,7 +601,7 @@ sudo gpkg -g
 ```
 
 ```text
-     Collect failed-python-XfdcZlPj
+     Collect failed-mesa-XfdcZlPj
      Collect failed-rustc-a8Fj3kLm
      Confirm Remove listed entries? [y/N] y
         Done Freed ~8.42 GiB.
@@ -559,18 +626,15 @@ sudo gpkg -gy
 | Abandoned pending entries | Collect |
 | Quarantined damaged entries | Collect |
 
-Garbage collection operates on the package store. It does not uninstall
-packages, remove the repository or delete the base chroot.
+Reported disk usage accounts for allocated blocks and hard links.
+Filesystem snapshots and shared extents can affect actual reclaimed space.
 
-Disk usage estimates account for allocated blocks and hard links.
-Filesystem snapshots and shared extents may affect the actual space
-reclaimed.
+Garbage collection leaves installed packages, the repository, the base
+chroot and temporary environments retained with `-d` untouched.
 
-Temporary build environments retained using `-d` are outside the store.
-
-> [!IMPORTANT]
+> [!WARNING]
 > Inspect failed builds before running garbage collection. Their retained
-> sources, intermediate objects and diagnostic files may be removed.
+> sources and intermediate artifacts may be deleted.
 
 ---
 
@@ -595,6 +659,209 @@ the selected files as root.
 
 ---
 
+## Package Updates
+
+`gpkg-check` is gpkg's repository maintenance tool for discovering new
+upstream versions, updating source checksums and generating package
+update plans.
+
+Run it from the repository checkout with Python 3.11 or newer and curl.
+
+### Checking versions
+
+```bash
+./gpkg-check
+./gpkg-check check
+./gpkg-check check cmake
+./gpkg-check check cmake curl ninja
+```
+
+Checking versions leaves package recipes unchanged.
+
+### Generating an update plan
+
+```bash
+./gpkg-check lock cmake
+```
+
+The lock operation resolves available updates, downloads changed
+sources where required, calculates their SHA-256 checksums and writes
+the proposed changes to `gpkg-plan.json`.
+
+### Applying updates
+
+```bash
+./gpkg-check apply
+git diff -- packages
+```
+
+Apply selected entries from an existing plan.
+
+```bash
+./gpkg-check apply cmake
+```
+
+Applying a plan uses the recorded versions and checksums. gpkg-check
+checks recipe fingerprints to detect changes made after the plan was
+generated.
+
+The plan allows the same recipe changes to be applied without repeating
+upstream discovery. It does not guarantee byte-for-byte reproducible builds.
+
+### Command reference
+
+| Command | Description |
+| :--- | :--- |
+| `check` | Discover available versions |
+| `lock` | Resolve updates and generate a plan |
+| `apply` | Apply previously locked updates |
+| `ci` | Generate update candidates for GitHub Actions |
+| `ci-apply` | Apply an individual CI update |
+
+### Configuration
+
+Package update rules live in `updates.toml`.
+
+Packages without explicit rules default to version discovery through
+the Arch Linux core and extra repositories.
+
+#### Arch Linux
+
+```toml
+[rustc]
+package = "rust"
+```
+
+Use `package` when the upstream repository uses a different package name.
+
+#### GitHub releases
+
+```toml
+[ninja]
+source = "github"
+repo = "ninja-build/ninja"
+prefix = "v"
+```
+
+#### Regular expressions
+
+```toml
+[hello]
+source = "regex"
+url = "https://ftp.gnu.org/gnu/hello/"
+pattern = 'hello-([0-9.]+)\.tar\.gz'
+```
+
+#### Manual updates
+
+```toml
+[gpkg]
+source = "manual"
+```
+
+### Supported sources
+
+| Source | Description |
+| :--- | :--- |
+| `arch` | Arch Linux package databases |
+| `github` | GitHub releases |
+| `regex` | Versions extracted from a web page |
+| `mozilla-esr` | Mozilla ESR releases |
+| `go` | Go releases |
+| `sqlite` | SQLite releases |
+| `node-lts` | Node.js LTS releases |
+| `manual` | Exclude from automatic version discovery |
+
+### Automatic checksums
+
+When locking an update, gpkg-check calculates new SHA-256 checksums
+for changed source URLs and fills missing checksums where supported.
+
+Explicit `SKIP` entries remain unchanged. Existing pinned checksums for
+unchanged source URLs are preserved.
+
+> [!IMPORTANT]
+> A newly calculated checksum identifies the downloaded file.
+> Verify upstream authenticity before accepting an unexpected source
+> change or checksum mismatch.
+
+### Local development
+
+```bash
+./gpkg-check check cmake
+./gpkg-check lock cmake
+./gpkg-check apply cmake
+
+git diff -- packages/cmake
+```
+
+The development checkout and `/var/lib/gpkg/repo` are separate
+directories. Running `gpkg-check` edits the development checkout.
+Running `gpkg -S` synchronizes the installed package repository.
+
+---
+
+## Continuous Integration
+
+GitHub Actions checks for package updates daily at **04:17 UTC**.
+The workflow can also be started manually.
+
+```bash
+gh workflow run packages.yml --ref master
+```
+
+### Update workflow
+
+1. Discover available upstream versions.
+2. Resolve updated sources and checksums.
+3. Generate an independent update for each package.
+4. Compile gpkg on a fresh runner.
+5. Attempt to build and install the updated package.
+6. Verify installation results and package metadata.
+7. Open an individual pull request for the proposed update.
+
+Packages are tested independently. A failed package does not cancel
+the remaining update jobs.
+
+Updates that fail validation or require manual review are submitted
+as draft pull requests when the proposal can be generated.
+
+| Workflow | Purpose |
+| :--- | :--- |
+| `packages.yml` | Schedule version checks and dispatch package updates |
+| `test-package.yml` | Build, install, validate and propose individual updates |
+
+---
+
+## Filesystem Layout
+
+```text
+/usr/bin/
+└── gpkg
+
+/usr/libexec/
+├── gpkg-build
+└── gpkg-build-gc
+
+/var/lib/gpkg/
+├── .base/
+├── repo/
+└── store/
+    ├── .keys/
+    ├── .retry/
+    ├── <hash>-<package>/
+    └── failed-<package>-<id>/
+
+/var/log/gpkg/
+├── build.log
+└── .sync.log
+
+/var/tmp/
+└── gpkg.XXXXXXXX/
+```
+
+---
+
 ## Roadmap
 
 ### Declarative system configuration with Lua
@@ -615,4 +882,3 @@ return {
 The current CLI reads Bash Pkgfiles. The Lua
 configuration would describe which packages belong on a machine while each
 Pkgfile would continue to describe how to build one.
-
