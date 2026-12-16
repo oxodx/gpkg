@@ -1,7 +1,7 @@
 name=curl
-version=8.21.0
+version=8.24.0
 source=("https://curl.se/download/$name-$version.tar.xz")
-sha256=("aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6")
+sha256=("fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174")
 depends=()
 makedepends=()
 
