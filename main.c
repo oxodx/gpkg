@@ -637,29 +637,81 @@ static const char *dependencyStatus(const pkg *p) {
   if (!validName(p->name) || !validName(p->version))
     return "Unknown";
 
-  char cmd[256];
-  char key[66];
-  char path[256];
+  char input[256], key[66], path[256];
   char id[65], output[65], modes[65];
+  int in[2], out[2], status;
 
-  snprintf(
-    cmd,
-    sizeof(cmd),
-    "printf 'gpkg-version-v1 %.63s\\n%s\\n' | /usr/bin/sha256sum",
+  int n = snprintf(
+    input,
+    sizeof input,
+    "gpkg-version-v1 %s\n%s\n",
     p->name,
     p->version
   );
 
-  FILE *hash = popen(cmd, "r");
-
-  if (!hash)
+  if (n < 0 || (size_t)n >= sizeof input || pipe(in))
     return "Unknown";
 
-  int ok =
-    fscanf(hash, "%64[0-9a-f]", key) == 1 &&
-    strlen(key) == 64;
+  // The entire record fits in an empty Linux pipe.
+  int ok = write(in[1], input, (size_t)n) == n;
 
-  if (pclose(hash) || !ok)
+  close(in[1]);
+
+  if (!ok || pipe(out)) {
+    close(in[0]);
+    return "Unknown";
+  }
+
+  pid_t pid = fork();
+
+  if (pid == 0) {
+    close(out[0]);
+
+    if (dup2(in[0], STDIN_FILENO) < 0 ||
+        dup2(out[1], STDOUT_FILENO) < 0)
+      _exit(127);
+
+    if (in[0] > 1)
+      close(in[0]);
+
+    if (out[1] > 1)
+      close(out[1]);
+
+    execl(
+      "/usr/bin/sha256sum",
+      "sha256sum",
+      (char *)NULL
+    );
+
+    _exit(127);
+  }
+
+  close(in[0]);
+  close(out[1]);
+
+  FILE *hash = fdopen(out[0], "r");
+
+  if (hash) {
+    ok = fscanf(hash, "%64[0-9a-f]", key) == 1 &&
+         strlen(key) == 64;
+
+    fclose(hash);
+  } else {
+    close(out[0]);
+    ok = 0;
+  }
+
+  if (pid < 0)
+    return "Unknown";
+
+  pid_t done;
+
+  do {
+    done = waitpid(pid, &status, 0);
+  } while (done < 0 && errno == EINTR);
+
+  if (!ok || done != pid ||
+      !WIFEXITED(status) || WEXITSTATUS(status))
     return "Unknown";
 
   snprintf(
