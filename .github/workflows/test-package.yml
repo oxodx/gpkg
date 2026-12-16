@@ -160,6 +160,11 @@ jobs:
           make install
           mkdir -p /var/lib/gpkg/.base/etc/alternatives
           ln -sfn /usr/bin/gawk /var/lib/gpkg/.base/etc/alternatives/awk
+          for tool in aclocal automake; do
+            target=$(readlink -e "/usr/bin/$tool")
+            test -x "$target"
+            ln -sfn "$target" "/var/lib/gpkg/.base/etc/alternatives/$tool"
+          done
           echo "::endgroup::"
 
           echo "Building $1 with gpkg"
@@ -168,6 +173,11 @@ jobs:
 
           INNER
           OUTER
+
+          if (( rc != 0 )); then
+            echo "::error::Chroot setup or build failed (exit $rc)"
+            exit "$rc"
+          fi
 
           if sudo find "$root/var/lib/gpkg/store" \
               -mindepth 1 \
