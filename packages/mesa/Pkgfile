@@ -3,7 +3,7 @@ version=26.1.7
 source=("https://mesa.freedesktop.org/archive/$name-$version.tar.xz")
 sha256=("25e0a669e6638c3563e7be32a0a09f1888317e6eed0d047dc41d49dc8de26c7d")
 depends=()
-makedepends=()
+makedepends=(rustc)
 
 build() {
   cd "$SRC/$name-$version"
