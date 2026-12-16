@@ -1,7 +1,9 @@
 name=nettle
 version=4.0
-source="https://ftpmirror.gnu.org/$name/$name-$version.tar.gz"
+source=("https://ftpmirror.gnu.org/$name/$name-$version.tar.gz")
+sha256=("3addbc00da01846b232fb3bc453538ea5468da43033f21bb345cb1e9073f5094")
 depends=()
+makedepends=()
 
 build() {
   cd "$SRC/$name-$version"
