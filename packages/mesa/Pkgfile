@@ -9,6 +9,7 @@ build() {
   cd "$SRC/$name-$version"
 
   export XORG_PREFIX=/usr
+  export PATH="/opt/rustc/bin:$PATH"
 
   mkdir build || true
   cd build
