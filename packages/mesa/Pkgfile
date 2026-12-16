@@ -8,6 +8,8 @@ makedepends=()
 build() {
   cd "$SRC/$name-$version"
 
+  export XORG_PREFIX=/usr
+
   mkdir build || true
   cd build
 
