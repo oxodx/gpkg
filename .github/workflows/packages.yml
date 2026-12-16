@@ -45,6 +45,7 @@ jobs:
       contents: write
       pull-requests: write
       statuses: write
+      issues: write
 
     uses: ./.github/workflows/test-package.yml
 

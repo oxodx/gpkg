@@ -255,6 +255,7 @@ jobs:
       contents: write
       pull-requests: write
       statuses: write
+      issues: write
 
     env:
       PASS: ${{ needs.test.result == 'success' && needs.test.outputs.built == 'true' }}
@@ -271,6 +272,16 @@ jobs:
           CHECKSUM_DRAFT: "1"
         run: ./gpkg-check ci-apply
 
+      - name: Ensure package labels exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for label in bot packages; do
+            path="repos/$GITHUB_REPOSITORY/labels/$label"
+            gh api --silent "$path" 2>/dev/null ||
+              gh label create "$label" || gh api --silent "$path"
+          done
+
       - name: Create pull request
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
         id: pr
@@ -280,6 +291,10 @@ jobs:
           base: ${{ github.event.repository.default_branch }}
 
           add-paths: packages/${{ env.PKG }}/Pkgfile
+
+          labels: |
+            bot
+            packages
 
           title: 'chore(packages/${{ env.PKG }}): update to ${{ env.VERSION }}'
 
