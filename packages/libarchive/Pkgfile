@@ -1,7 +1,7 @@
 name=libarchive
-version=3.8.9
+version=3.8.11
 source=("https://github.com/$name/$name/releases/download/v$version/$name-$version.tar.xz")
-sha256=("888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde")
+sha256=("a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2")
 depends=()
 makedepends=(nettle)
 
