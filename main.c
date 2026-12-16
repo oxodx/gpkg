@@ -633,6 +633,93 @@ static int resolve(char *name) {
   return 0;
 }
 
+static const char *dependencyStatus(const pkg *p) {
+  if (!validName(p->name) || !validName(p->version))
+    return "Unknown";
+
+  char cmd[256];
+  char key[66];
+  char path[256];
+  char id[65], output[65], modes[65];
+
+  snprintf(
+    cmd,
+    sizeof(cmd),
+    "printf 'gpkg-version-v1 %.63s\\n%s\\n' | /usr/bin/sha256sum",
+    p->name,
+    p->version
+  );
+
+  FILE *hash = popen(cmd, "r");
+
+  if (!hash)
+    return "Unknown";
+
+  int ok =
+    fscanf(hash, "%64[0-9a-f]", key) == 1 &&
+    strlen(key) == 64;
+
+  if (pclose(hash) || !ok)
+    return "Unknown";
+
+  snprintf(
+    path,
+    sizeof(path),
+    DB "/store/.keys/%s",
+    key
+  );
+
+  FILE *ref = fopen(path, "r");
+
+  if (!ref)
+    return errno == ENOENT ? "Build" : "Unknown";
+
+  ok =
+    fscanf(
+      ref,
+      "%64[0-9a-f] %64[0-9a-f] %64[0-9a-f]",
+      id,
+      output,
+      modes
+    ) == 3 &&
+    strlen(id) == 64 &&
+    strlen(output) == 64 &&
+    strlen(modes) == 64;
+
+  fclose(ref);
+
+  if (!ok)
+    return "Unknown";
+
+  snprintf(
+    path,
+    sizeof(path),
+    DB "/store/%s-%.63s",
+    id,
+    p->name
+  );
+
+  int fd = open(
+    path,
+    O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+  );
+
+  if (fd < 0)
+    return errno == ENOENT ? "Build" : "Unknown";
+
+  struct stat st;
+
+  ok =
+    !fstatat(fd, "out", &st, AT_SYMLINK_NOFOLLOW) &&
+    S_ISDIR(st.st_mode) &&
+    !fstatat(fd, ".modes", &st, AT_SYMLINK_NOFOLLOW) &&
+    S_ISREG(st.st_mode);
+
+  close(fd);
+
+  return ok ? "Stored" : "Unknown";
+}
+
 // Reverse topological order promotes shared dependencies even when first
 // encountered through a build-only edge.
 static int plan(char *name) {
@@ -651,86 +738,16 @@ static int plan(char *name) {
     }
     if (i != transactionCount-1 && installed(p->name)) p->host = 0;
   }
-  int cached[MAX_TRANSACTION] = {0};
-
-  DIR *keys = opendir(DB "/store/.keys");
-  int unknown = !keys && errno != ENOENT;
-
-  if (keys) {
-    struct dirent *e;
-
-    while ((e = readdir(keys))) {
-      if (strlen(e->d_name) != 64 || e->d_name[0] == '.')
-        continue;
-
-      int fd = openat(
-        dirfd(keys),
-        e->d_name,
-        O_RDONLY | O_NOFOLLOW
-      );
-
-      if (fd < 0) {
-        unknown = 1;
-        continue;
-      }
-
-      char id[66] = {0};
-      ssize_t n = read(fd, id, 65);
-      close(fd);
-
-      if (n != 65 || id[64] != ' ')
-        continue;
-
-      id[64] = 0;
-
-      if (strspn(id, "0123456789abcdef") != 64)
-        continue;
-
-      for (int i = 0; i < transactionCount; ++i) {
-        if (cached[i]) continue;
-
-        char path[256];
-
-        snprintf(
-          path,
-          sizeof(path),
-          DB "/store/%s-%.63s",
-          id,
-          transaction[i].name
-        );
-
-        int d = open(
-          path,
-          O_DIRECTORY | O_RDONLY | O_NOFOLLOW
-        );
-
-        if (d < 0) continue;
-
-        struct stat st;
-
-        cached[i] =
-          !fstatat(d, "out", &st, AT_SYMLINK_NOFOLLOW) &&
-          S_ISDIR(st.st_mode) &&
-          !fstatat(d, ".modes", &st, AT_SYMLINK_NOFOLLOW) &&
-          S_ISREG(st.st_mode);
-
-        close(d);
-      }
-    }
-
-    closedir(keys);
-  }
-
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
 
-    int rebuild = cleanBuild && (i == transactionCount - 1);
+    int target = i == transactionCount - 1;
+    int rebuild = target && cleanBuild;
 
     const char *action =
       rebuild ? "Rebuild" :
-      cached[i] ? "Stored" :
-      unknown ? "Unknown" :
-      "Build";
+      target ? "Check" :
+      dependencyStatus(p);
 
     printf(
       "%s%12s" RESET " %-24s %-12s %s%s" RESET "\n",
