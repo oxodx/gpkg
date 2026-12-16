@@ -101,14 +101,15 @@ if [[ ${1:-} == --store ]]; then
         else
             (cd "$tmp/out" && find . ! -type l -printf '%m %p\0' |
                 LC_ALL=C sort -z | sed -z 's/ /\x00/') > "$tmp/.modes"
+            cp "$p/.refs" "$tmp/.refs"
             chown -hR 0:0 "$tmp"
             chmod -R a-w "$tmp"
             sum=$(LC_ALL=C tar -C "$tmp" --sort=name --mtime=@0 --numeric-owner \
-                --format=gnu --hard-dereference -cf - src build out .modes | sha256sum)
+                --format=gnu --hard-dereference -cf - src build out .modes .refs | sha256sum)
             dest="$store/${sum%% *}-$p"
             if [[ -d $dest ]]; then
                 actual=$(LC_ALL=C tar -C "$dest" --sort=name --mtime=@0 --numeric-owner \
-                    --format=gnu --hard-dereference -cf - src build out .modes 2>/dev/null |
+                    --format=gnu --hard-dereference -cf - src build out .modes .refs 2>/dev/null |
                     sha256sum) || actual=bad
                 if [[ $actual != "$sum" ]]; then
                     mv -T "$dest" "$store/.damaged-$p-${tmp##*.}"
@@ -208,7 +209,9 @@ target=${!#}
 retry="$store/.retry/${target%% *}"
 install -d -m 0700 "$store" "$store/.retry" "$retry"
 for spec in "$@"; do
-    read -r package force deps <<< "$spec"
+    IFS='|' read -r left tools <<< "$spec"
+    read -r package force runtime <<< "$left"
+    deps="$runtime $tools"
     echo "Checking $package"
     work="$root/gpkg/$package"
     mkdir "$work" "$work"/{src,build,pkg,home}
@@ -361,6 +364,7 @@ BUILD
     }
     inputs() {
         echo "$envkey $package $deps"
+        cat "$work/.refs"
         digest -C "$work" recipe "$@"
         for dep in $deps; do
             cat "$root/gpkg/$dep/.key" "$root/gpkg/$dep/.output"
@@ -385,6 +389,22 @@ BUILD
         fi
     fi
     }
+    # Record exact runtime store references.
+    : > "$work/.refs"
+
+    for dep in $runtime; do
+        if [[ -f $root/gpkg/$dep/.cached ]]; then
+            id=$(<"$root/gpkg/$dep/.cached")
+        else
+            read -r _ id < "$root/gpkg/$dep/.published"
+        fi
+
+        [[ $id =~ ^[0-9a-f]{64}$ &&
+           -d $store/$id-$dep/out ]]
+
+        echo "$id-$dep" >> "$work/.refs"
+    done
+
     stamp=$(inputs | sha256sum | cut -d' ' -f1)
     recipe check
 

@@ -777,7 +777,7 @@ static int executePlan(void) {
   static char spec[MAX_TRANSACTION][1100];
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
-    snprintf(spec[i], sizeof spec[i], "%.63s %d %.511s %.511s", p->name,
+    snprintf(spec[i], sizeof spec[i], "%.63s %d %.511s|%.511s", p->name,
              cleanBuild && (i == transactionCount - 1), p->depends, p->makedepends);
     args[n++] = spec[i];
   }
@@ -1002,6 +1002,9 @@ static void usage(void) {
   puts(YELLOW "  -v, --verbose         " RESET
     " Stream full build output");
 
+  puts("      --closure ID      List recorded runtime closure");
+  puts("      --pin ID          Keep a store entry and its closure");
+  puts("      --unpin ID        Remove a manual GC root");
   puts(YELLOW "  -h, --help            " RESET
     " Show this help menu");
 
@@ -1021,6 +1024,9 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
   static const struct option options[] = {
+    {"closure", no_argument, NULL, 300},
+    {"pin", no_argument, NULL, 301},
+    {"unpin", no_argument, NULL, 302},
     {"gc",               no_argument, NULL, 'g'},
     {"sync",             no_argument, NULL, 'S'},
     {"update",           no_argument, NULL, 'u'},
@@ -1102,6 +1108,22 @@ int main(int argc, char **argv) {
   }
 
   char *name = argv[optind];
+
+  if (operation >= 300) {
+    if (argc - optind != 1 || refresh || force || cleanBuild || tools ||
+        verbose || debugBuild || dry || yes || geteuid()) goto invalid;
+
+    if (lockDatabase() || fcntl(lockFd, F_SETFD, 0) < 0)
+      return 1;
+
+    const char *actions[] = {"closure", "pin", "unpin"};
+
+    execl("/usr/bin/python3", "python3", "-I", HELPER "-gc",
+          actions[operation - 300], name, (char *)NULL);
+
+    perror("gpkg store");
+    return 1;
+  }
 
   if (operation == 'g') {
     if (name || refresh || force || cleanBuild || tools ||

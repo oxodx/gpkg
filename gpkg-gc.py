@@ -70,6 +70,60 @@ def collect(mode):
             ):
                 builds[p] = p.name[65:]
 
+    objects = {p.name: p for p in builds}
+    roots = store / ".roots"
+
+    def closure(todo):
+        seen = set()
+
+        while todo:
+            ident = todo.pop()
+
+            if ident in seen:
+                continue
+
+            if ident not in objects:
+                raise ValueError(f"Unknown store entry: {ident}")
+
+            seen.add(ident)
+
+            refs_file = objects[ident] / ".refs"
+
+            if kind(refs_file):
+                if not stat.S_ISREG(kind(refs_file)):
+                    raise ValueError(f"Invalid references: {ident}")
+
+                todo.extend(refs_file.read_text().splitlines())
+
+        return seen
+
+    if mode in ("pin", "unpin", "closure"):
+        ident = sys.argv[2]
+
+        if not re.fullmatch(rf"{key}-{pkg}", ident):
+            raise ValueError(
+                "Use the full <sha256>-<package> directory name"
+            )
+
+        roots.mkdir(mode=0o700, exist_ok=True)
+        children(roots)
+
+        if mode == "unpin":
+            (roots / ident).unlink()
+            show("Unpinned", ident)
+            return
+
+        graph = closure([ident])
+
+        if mode == "pin":
+            (roots / ident).touch(exist_ok=True)
+            show("Pinned", ident)
+        else:
+            for node in sorted(graph):
+                print(node)
+
+        return
+
     # Read derivation references.
     for ref in children(store / ".keys"):
         if not re.fullmatch(key, ref.name):
@@ -105,13 +159,26 @@ def collect(mode):
                 newest.get(name, (-1, p))
             )
 
-    # Protect installed packages and retry dependencies.
-    for p, name in builds.items():
-        if name in pins or kind(db / name):
-            continue
+    # Existing installation, retry and cache roots.
+    live = [
+        p.name
+        for p, name in builds.items()
+        if name in pins
+        or kind(db / name)
+        or (name in newest and newest[name][1] == p)
+    ]
 
-        if name not in newest or newest[name][1] != p:
-            garbage.append(p)
+    # Explicit, persistent garbage collection roots.
+    live.extend(p.name for p in children(roots))
+
+    # Mark every reachable runtime dependency.
+    protected = closure(live)
+
+    # Sweep unreachable store objects.
+    garbage.extend(
+        p for p in builds
+        if p.name not in protected
+    )
 
     if not garbage:
         show("Done", "Nothing to collect. Freed 0 B.")
