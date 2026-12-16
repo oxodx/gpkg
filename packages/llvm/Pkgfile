@@ -1,7 +1,7 @@
 name=llvm
-version=21.1.8
+version=23.1.7
 source=("https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/llvm-project-$version.src.tar.xz")
-sha256=("4633a23617fa31a3ea51242586ea7fb1da7140e426bd62fc164261fe036aa142")
+sha256=("dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c")
 depends=()
 makedepends=(cmake libarchive)
 
