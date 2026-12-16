@@ -156,6 +156,8 @@ jobs:
 
           echo "::group::Compiling gpkg"
           make install
+          mkdir -p /var/lib/gpkg/.base/etc/alternatives
+          ln -sfn /usr/bin/gawk /var/lib/gpkg/.base/etc/alternatives/awk
           echo "::endgroup::"
 
           echo "Building $1 with gpkg"
