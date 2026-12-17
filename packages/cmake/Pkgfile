@@ -1,7 +1,7 @@
 name=cmake
-version=4.4.2
-source=("https://cmake.org/files/v4.4/$name-$version.tar.gz")
-sha256=("1db9e61e60b6e0874c86386340b910382f3c5e75b9fbfb44d122063129a2789d")
+version=4.5.1
+source=("https://cmake.org/files/v4.5/$name-$version.tar.gz")
+sha256=("a79bf33cbe05686fdf79c2bbbcfe5e8e62ad16d3d540fa737cbedfeed41fb69e")
 depends=(curl)
 makedepends=(libuv)
 
