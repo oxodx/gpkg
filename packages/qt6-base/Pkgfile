@@ -1,0 +1,21 @@
+name=qt6-base
+version=6.10.2
+source="https://download.qt.io/archive/qt/6.10/$version/submodules/qtbase-everywhere-src-$version.tar.xz"
+sha256="aeb78d29291a2b5fd53cb55950f8f5065b4978c25fb1d77f627d695ab9adf21e"
+depends=()
+makedepends=(cmake)
+
+build() {
+  cd "$SRC/qtbase-everywhere-src-$version"
+
+  cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr/lib/gpkg-qt6 \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DQT_BUILD_TESTS=OFF \
+      -DQT_BUILD_EXAMPLES=OFF \
+      -DFEATURE_xcb=ON
+
+  cmake --build build -j2
+  DESTDIR="$PKG" cmake --install build
+}

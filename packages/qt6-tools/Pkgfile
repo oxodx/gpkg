@@ -1,0 +1,22 @@
+name=qt6-tools
+version=6.10.2
+source="https://download.qt.io/archive/qt/6.10/$version/submodules/qttools-everywhere-src-$version.tar.xz"
+sha256="1e3d2c07c1fd76d2425c6eaeeaa62ffaff5f79210c4e1a5bc2a6a9db668d5b24"
+depends=(qt6-base)
+makedepends=(cmake)
+
+build() {
+  cd "$SRC/qttools-everywhere-src-$version"
+
+  cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr/lib/gpkg-qt6 \
+      -DCMAKE_PREFIX_PATH=/usr/lib/gpkg-qt6 \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DQT_BUILD_TESTS=OFF \
+      -DQT_BUILD_EXAMPLES=OFF \
+      -DFEATURE_linguist=ON
+
+  cmake --build build -j2
+  DESTDIR="$PKG" cmake --install build
+}
