@@ -3,7 +3,7 @@ version=4.4.2
 source=("https://cmake.org/files/v4.4/$name-$version.tar.gz")
 sha256=("1db9e61e60b6e0874c86386340b910382f3c5e75b9fbfb44d122063129a2789d")
 depends=(curl)
-makedepends=(libarchive libuv)
+makedepends=(libuv)
 
 build() {
   cd "$SRC/$name-$version"
@@ -13,6 +13,7 @@ build() {
   ./configure --prefix=/usr \
       --system-libs \
       --mandir=/share/man \
+      --no-system-libarchive \
       --no-system-jsoncpp \
       --no-system-cppdap \
       --no-system-librhash \
