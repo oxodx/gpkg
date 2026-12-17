@@ -1,0 +1,27 @@
+name=polkit
+version=127
+source=("https://github.com/polkit-org/$name/archive/$version/$name-$version.tar.gz")
+sha256=("SKIP")
+depends=()
+makedepends=(glib)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  groupadd -fg 27 polkitd
+  useradd -c "PolicyKit Daemon Owner" -d /etc/polkit-1 -u 27 \
+      -g polkitd -s /bin/false polkitd
+
+  mkdir build || true
+  cd build
+
+  meson setup .. --prefix=/usr \
+      --buildtype=release \
+      -D man=true \
+      -D session_tracking=logind \
+      -D tests=true
+
+  ninja -j"$(nproc)"
+  
+  DESTDIR="$PKG" ninja install
+}
