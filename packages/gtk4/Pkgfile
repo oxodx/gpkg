@@ -3,6 +3,7 @@ version=4.24.2
 source="https://download.gnome.org/sources/gtk/4.24/gtk-$version.tar.xz"
 sha256=("05561abc25d1b1400136bf79ab68830cb4b053d1922ae97e551b3f19755bf3cb")
 depends=(glslc)
+makedepends=(wayland-protocols)
 
 build() {
   cd "$SRC/gtk-$version"

@@ -1,0 +1,16 @@
+name=wayland-protocols
+version=1.48
+source="https://gitlab.freedesktop.org/wayland/$name/-/releases/$version/downloads/$name-$version.tar.xz"
+sha256="398036ac0eb6484982ddbde7ff86848d753231f9cdeeae983f06b52946625aa1"
+depends=()
+makedepends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  meson setup build \
+    --prefix=/usr \
+    -Dtests=false
+
+  DESTDIR="$PKG" meson install -C build
+}
