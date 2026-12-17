@@ -1,0 +1,14 @@
+name=xcb-util-cursor
+version=0.1.5
+source="https://xorg.freedesktop.org/archive/individual/lib/$name-$version.tar.xz"
+sha256="0caf99b0d60970f81ce41c7ba694e5eaaf833227bb2cbcdb2f6dc9666a663c57"
+depends=(xcb-util-image xcb-util-renderutil)
+makedepends=()
+
+build() {
+  cd "$SRC/$name-$version"
+
+  ./configure --prefix=/usr --disable-static
+  make -j"$(nproc)"
+  make DESTDIR="$PKG" install
+}
