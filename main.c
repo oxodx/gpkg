@@ -1189,25 +1189,16 @@ static int readConfig(const char *path, char **args) {
 
     alarm(5);
 
-    const char *bins[] = {
-      "/usr/bin/lua5.4",
-      "/usr/bin/lua5.3",
-      "/usr/bin/lua5.5",
-      "/usr/bin/lua",
-      NULL
-    };
+    execl(
+      HELPER "-lua",
+      "gpkg-lua",
+      "-E",
+      HELPER "-config.lua",
+      path,
+      (char *)NULL
+    );
 
-    for (int i = 0; bins[i]; ++i)
-      execl(
-        bins[i],
-        bins[i],
-        "-E",
-        HELPER "-config.lua",
-        path,
-        (char *)NULL
-      );
-
-    perror("Install Lua 5.3-5.5 in /usr/bin");
+    perror(HELPER "-lua (run make install)");
     _exit(1);
   }
 

@@ -3,3 +3,5 @@
 
 /gpkg-plan.json
 /.gpkg-plan.tmp
+/.gpkg-lua-*
+/.lua-build.*
