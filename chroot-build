@@ -153,7 +153,7 @@ if [[ -f $base/.overlay ]]; then
             mount -t overlay overlay -o "nosuid,nodev,lowerdir=/$d,upperdir=$root/../upper-$d,workdir=$root/../work-$d" "$root/$d"
         fi
     done
-    for f in resolv.conf hosts nsswitch.conf ld.so.cache; do
+    for f in resolv.conf hosts nsswitch.conf ld.so.cache debian_version; do
         if [[ -f /etc/$f ]]; then cp -L "/etc/$f" "$root/etc/"; fi
     done
     mkdir -p "$root/etc/ssl"
