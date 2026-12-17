@@ -8,6 +8,8 @@ makedepends=()
 build() {
   cd "$SRC/$name-$version"
 
+  export CFLAGS="${CFLAGS:--O2} -std=gnu17"
+
   ./configure --prefix=/usr \
               --disable-static
 
