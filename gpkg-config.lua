@@ -24,6 +24,21 @@ local env = {
   },
 }
 
+local wm = nil
+local apps = {}
+local added = {}
+
+local function executable(name)
+  check(
+    type(name) == "string" and
+    #name <= 62 and
+    name:match("^[%w_][%w_.%-]*$"),
+    "expected a simple executable name"
+  )
+
+  return name
+end
+
 local active = {}
 local seen = {}
 local packages = {}
@@ -79,13 +94,17 @@ local function merge(path, depth)
 
   for key in pairs(config) do
     check(
-      key == "packages" or key == "imports",
+      key == "packages" or key == "imports" or
+      key == "windowManager" or
+      key == "autostart",
       path .. " unknown option " .. tostring(key)
     )
   end
 
   check(
-    config.packages ~= nil or config.imports ~= nil,
+    config.packages ~= nil or config.imports ~= nil or
+    config.windowManager ~= nil or
+    config.autostart ~= nil,
     path .. " has no declarations"
   )
 
@@ -118,12 +137,50 @@ local function merge(path, depth)
     end
   end
 
+  if config.windowManager ~= nil then
+    local name = executable(config.windowManager)
+
+    check(
+      not wm or wm == name,
+      "conflicting window managers"
+    )
+
+    wm = name
+  end
+
+  for _, app in ipairs(array(config.autostart)) do
+    executable(app)
+
+    if not added[app] then
+      apps[#apps + 1] = app
+      added[app] = true
+    end
+  end
+
   active[path] = false
 end
 
 merge(arg[1], 1)
 
 check(#packages <= 1024, "too many packages")
+
+check(
+  #apps <= 32 and (wm or #apps == 0),
+  "autostart requires a windowManager and allows 32 apps"
+)
+
+check(
+  not added[wm],
+  "window manager already starts automatically"
+)
+
+if wm then
+  print("@" .. wm)
+end
+
+for _, app in ipairs(apps) do
+  print(":" .. app)
+end
 
 for _, name in ipairs(packages) do
   print(name)

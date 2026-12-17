@@ -980,6 +980,9 @@ static int recording;
 
 static int install(char *name) {
   if (installed(name) && !force) {
+    if (recording)
+      return 0;
+
     printf(GREEN "   Installed" RESET
       " %s already installed. Use -f to retry or -cf for a clean rebuild.\n", name);
     return 0;
@@ -1163,6 +1166,9 @@ static void usage(void) {
 }
 
 
+static char session[33][65];
+static int sessionCount;
+
 static int readConfig(const char *path, char **args) {
   static char names[MAX_TRANSACTION][65];
 
@@ -1230,6 +1236,16 @@ static int readConfig(const char *path, char **args) {
       }
 
       *end = 0;
+
+      if (*line == '@' || *line == ':') {
+        if (sessionCount >= 33 || !validName(line + 1)) {
+          bad = 1;
+          break;
+        }
+
+        strcpy(session[sessionCount++], line);
+        continue;
+      }
 
       if (!validName(line) || *line == '-') {
         bad = 1;
@@ -1417,6 +1433,10 @@ int main(int argc, char **argv) {
 
     if (argc < 0)
       return 1;
+
+    if (dry && sessionCount)
+      printf(GREEN "     Session" RESET
+        " X11  %s\n", session[0] + 1);
 
     if (!argc) {
       if (dry) {
@@ -1685,7 +1705,7 @@ record:
   if (interrupted || fcntl(lockFd, F_SETFD, 0) < 0)
     return 1;
 
-  char *cmd[MAX_TRANSACTION + 6] = {
+  char *cmd[MAX_TRANSACTION + 39] = {
     "python3",
     "-I",
     HELPER "-profiles",
@@ -1695,6 +1715,9 @@ record:
 
   for (int i = 0; i < argc; ++i)
     cmd[i + 5] = argv[i];
+
+  for (int i = 0; i < sessionCount; ++i)
+    cmd[argc + 5 + i] = session[i];
 
   fflush(stdout);
 
