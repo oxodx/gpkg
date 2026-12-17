@@ -156,6 +156,22 @@ jobs:
             gobject-introspection \
             valac </dev/null
 
+          case "$1" in
+            liblxqt|libqtxdg|polkit-qt|kwindowsystem|qt6-*|lxqt-build-tools|pavucontrol-qt)
+              apt-get install -y --no-install-recommends \
+                libglib2.0-dev \
+                libpolkit-agent-1-dev \
+                libpolkit-gobject-1-dev \
+                libxcb-util-dev \
+                libxcb-res0-dev \
+                libxcb-xkb-dev \
+                libxkbcommon-x11-dev \
+                libx11-xcb-dev \
+                libgl-dev \
+                libegl-dev </dev/null
+              ;;
+          esac
+
           cd /src
 
           echo "::group::Compiling gpkg"

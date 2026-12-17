@@ -1,21 +1,21 @@
 name=liblxqt
 version=2.4.0
 source=("https://github.com/lxqt/$name/releases/download/$version/$name-$version.tar.xz")
-sha256=("6627215644eb370723536274555743db52baed919db6ffc32ebc2bdf3cf8ee4a")
-depends=(polkit-qt)
-makedepends=(libqtxdg kwindowsystem)
+sha256="6627215644eb370723536274555743db52baed919db6ffc32ebc2bdf3cf8ee4a"
+depends=(qt6-base polkit-qt libqtxdg kwindowsystem)
+makedepends=(cmake lxqt-build-tools qt6-tools)
 
 build() {
   cd "$SRC/$name-$version"
 
-  mkdir build || true
-  cd build
+  cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_PREFIX_PATH=/usr/lib/gpkg-qt6 \
+      -DCMAKE_INSTALL_RPATH=/usr/lib/gpkg-qt6/lib \
+      -DBUILD_BACKLIGHT_LINUX_BACKEND=ON
 
-  cmake -D CMAKE_INSTALL_PREFIX=/usr \
-      -D CMAKE_BUILD_TYPE=Release \
-      ..
-
-  make -j"$(nproc)"
-  
-  make DESTDIR="$PKG" install
+  cmake --build build -j"$(nproc)"
+  DESTDIR="$PKG" cmake --install build
 }

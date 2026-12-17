@@ -1,0 +1,21 @@
+name=extra-cmake-modules
+version=6.13.0
+source="https://download.kde.org/stable/frameworks/6.13/$name-$version.tar.xz"
+sha256="7006017c00c817ff4c056995146d271791d1487a398d39ea6cac1cd59a8bf402"
+depends=()
+makedepends=(cmake)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_PREFIX_PATH=/usr/lib/gpkg-qt6 \
+      -DCMAKE_INSTALL_RPATH=/usr/lib/gpkg-qt6/lib \
+      -DBUILD_DOC=OFF -DBUILD_TESTING=OFF
+
+  cmake --build build -j"$(nproc)"
+  DESTDIR="$PKG" cmake --install build
+}

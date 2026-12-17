@@ -1,22 +1,21 @@
 name=polkit-qt
 version=0.201.1
 source=("https://download.kde.org/stable/$name-1/$name-1-$version.tar.xz")
-sha256=("SKIP")
-depends=(polkit)
-makedepends=(cmake qt)
+sha256="95d8e2cae530c546d9437459deb8a1bea38d572f0f9772cc2860dc143637f256"
+depends=(qt6-base)
+makedepends=(cmake)
 
 build() {
   cd "$SRC/$name-1-$version"
 
-  mkdir build || true
-  cd build
-  
-  cmake -D CMAKE_INSTALL_PREFIX=/usr \
-      -D CMAKE_BUILD_TYPE=Release \
-      -D QT_MAJOR_VERSION=6 \
-      -W no-author ..
-  
-  make -j"$(nproc)"
-  
-  make DESTDIR="$PKG" install
+  cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_PREFIX_PATH=/usr/lib/gpkg-qt6 \
+      -DCMAKE_INSTALL_RPATH=/usr/lib/gpkg-qt6/lib \
+      -DQT_MAJOR_VERSION=6
+
+  cmake --build build -j"$(nproc)"
+  DESTDIR="$PKG" cmake --install build
 }

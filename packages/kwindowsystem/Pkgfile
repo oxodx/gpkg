@@ -1,0 +1,21 @@
+name=kwindowsystem
+version=6.13.0
+source="https://download.kde.org/stable/frameworks/6.13/$name-$version.tar.xz"
+sha256="4fa83424f39a97d7fe784533d2ad4d4969ff878d26438dda9dc00e30745959ac"
+depends=(qt6-base)
+makedepends=(cmake extra-cmake-modules)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_PREFIX_PATH=/usr/lib/gpkg-qt6 \
+      -DCMAKE_INSTALL_RPATH=/usr/lib/gpkg-qt6/lib \
+      -DKWINDOWSYSTEM_WAYLAND=OFF -DKWINDOWSYSTEM_QML=OFF -DBUILD_TESTING=OFF
+
+  cmake --build build -j"$(nproc)"
+  DESTDIR="$PKG" cmake --install build
+}
