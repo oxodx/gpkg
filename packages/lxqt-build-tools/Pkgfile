@@ -1,0 +1,17 @@
+name=lxqt-build-tools
+version=2.4.0
+source=("https://github.com/lxqt/$name/releases/download/$version/$name-$version.tar.xz")
+sha256=("14999ff954e820a23af44389b9f7c65f9e58b2f1c0a559f0badd38f9b459aee6")
+depends=()
+makedepends=(cmake)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  cmake -S . -B build \
+      -DCMAKE_INSTALL_PREFIX=/usr \
+      -DCMAKE_BUILD_TYPE=Release
+
+  cmake --build build -j"$(nproc)"
+  DESTDIR="$PKG" cmake --install build
+}
