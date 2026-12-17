@@ -790,8 +790,89 @@ static int plan(char *name) {
     }
     if (i != transactionCount-1 && installed(p->name)) p->host = 0;
   }
+  const char *status[MAX_TRANSACTION];
+  int chrootCount = 0;
+
   for (int i = 0; i < transactionCount; ++i) {
     pkg *p = &transaction[i];
+
+    if (!p->host)
+      ++chrootCount;
+
+    if (i < transactionCount - 1)
+      status[i] = dependencyStatus(p);
+  }
+
+  int compact = !verbose && chrootCount > 3;
+
+  if (compact) {
+    struct winsize ws = {0};
+    int width = 80;
+
+    if (!ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) && ws.ws_col)
+      width = ws.ws_col;
+
+    puts("\n\033[1;36m Chroot only" RESET);
+
+    const char *groups[] = {
+      "Stored",
+      "Build",
+      "Unknown"
+    };
+
+    for (int g = 0; g < 3; ++g) {
+      int col = 0;
+
+      for (int i = 0; i < transactionCount - 1; ++i) {
+        pkg *p = &transaction[i];
+
+        if (p->host || strcmp(status[i], groups[g]))
+          continue;
+
+        char item[100];
+
+        snprintf(
+          item,
+          sizeof item,
+          "%.63s%s%.31s",
+          p->name,
+          g ? "-" : "",
+          g ? p->version : ""
+        );
+
+        int len = (int)strlen(item);
+
+        if (!col) {
+          printf(
+            "%s%12s" RESET " ",
+            g ? YELLOW : "\033[90m",
+            groups[g]
+          );
+
+          col = 13;
+        } else if (col + 2 + len > width) {
+          printf("\n%13s", "");
+          col = 13;
+        } else {
+          printf("  ");
+          col += 2;
+        }
+
+        fputs(item, stdout);
+        col += len;
+      }
+
+      if (col)
+        putchar('\n');
+    }
+
+    putchar('\n');
+  }
+
+  for (int i = 0; i < transactionCount; ++i) {
+    pkg *p = &transaction[i];
+
+    if (compact && !p->host) continue;
 
     int target = i == transactionCount - 1;
     int rebuild = target && cleanBuild;
@@ -799,7 +880,7 @@ static int plan(char *name) {
     const char *action =
       rebuild ? "Rebuild" :
       target ? "Check" :
-      dependencyStatus(p);
+      status[i];
 
     printf(
       "%s%12s" RESET " %-24s %-12s %s%s" RESET "\n",
@@ -1052,7 +1133,7 @@ static void usage(void) {
     " Keep failed build directories");
 
   puts(YELLOW "  -v, --verbose         " RESET
-    " Stream full build output");
+    " Show full dependency rows and stream build output");
 
   puts("      --closure ID      List recorded runtime closure");
   puts("      --pin ID          Keep a store entry and its closure");
