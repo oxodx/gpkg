@@ -16,6 +16,7 @@ build() {
     -D broadway-backend=true \
     -D introspection=enabled \
     -D vulkan=enabled \
+    -D glib:sysprof=disabled \
     ..
 
   ninja -j$(nproc)
