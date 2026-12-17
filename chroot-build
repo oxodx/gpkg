@@ -46,6 +46,13 @@ publish() {
 if [[ ${1:-} == --store ]]; then
     mode=${3:-plain}
     report() {
+        if [[ -f $p/.complete ]]; then
+            local outid
+            outid=$(mktemp "$p/.id.XXXXXXXX")
+            echo "${sum%% *}" > "$outid"
+            mv -T "$outid" "$p/.profile-id"
+        fi
+
         local label=$1 color=32
         if [[ ! -f $p/.complete ]]; then label=Failed; color=31; fi
         if [[ $mode == tty && $label != Failed ]]; then

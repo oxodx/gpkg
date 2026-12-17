@@ -172,6 +172,13 @@ def collect(mode):
     live.extend(p.name for p in children(roots))
 
     # Mark every reachable runtime dependency.
+    # Preserve every saved system generation.
+    for gen in children(db / ".profiles"):
+        if gen.name.isdecimal():
+            live.extend(
+                (gen / "roots").read_text().splitlines()
+            )
+
     protected = closure(live)
 
     # Sweep unreachable store objects.

@@ -775,6 +775,9 @@ static const char *dependencyStatus(const pkg *p) {
 
 // Reverse topological order promotes shared dependencies even when first
 // encountered through a build-only edge.
+static int profile, buildOnly, realized;
+static char outputs[MAX_TRANSACTION][130];
+
 static int plan(char *name) {
   transactionCount = visitingCount = 0;
   if (resolve(name)) return -1;
@@ -789,7 +792,7 @@ static int plan(char *name) {
       for (int j = 0; j < i; ++j)
         if (!strcmp(transaction[j].name, dep)) transaction[j].host = 1;
     }
-    if (i != transactionCount-1 && installed(p->name)) p->host = 0;
+    if (!profile && i != transactionCount-1 && installed(p->name)) p->host = 0;
   }
   const char *status[MAX_TRANSACTION];
   int chrootCount = 0;
@@ -886,7 +889,7 @@ static int plan(char *name) {
     printf(
       "%s%12s" RESET " %-24s %-12s %s%s" RESET "\n",
       p->host ? GREEN : "\033[1;36m",
-      p->host ? "Host" : "Chroot only",
+      p->host ? (profile ? "Profile" : "Host") : "Chroot only",
       p->name,
       p->version,
       rebuild ? YELLOW : "\033[90m",
@@ -932,7 +935,38 @@ static int executePlan(void) {
     fprintf(stderr, RED "       Error" RESET " Store failed or interrupted. Build retained at %s\n", root);
     return -1;
   }
-  for (int i = 0; !result && i < transactionCount; ++i) {
+  if (profile && !result) {
+    const char *name = transaction[transactionCount-1].name;
+    char path[512], id[65];
+
+    snprintf(
+      path, sizeof path,
+      "%s/root/gpkg/%s/.profile-id",
+      root, name
+    );
+
+    FILE *f = fopen(path, "r");
+
+    if (!f ||
+        fscanf(f, "%64[0-9a-f]", id) != 1 ||
+        strlen(id) != 64 ||
+        realized >= MAX_TRANSACTION) {
+      fprintf(stderr, "Missing profile output for %s\n", name);
+      result = -1;
+    } else {
+      snprintf(
+        outputs[realized++],
+        130,
+        "%s-%.63s",
+        id, name
+      );
+    }
+
+    if (f)
+      fclose(f);
+  }
+
+  for (int i = 0; !profile && !result && i < transactionCount; ++i) {
     if (interrupted) { result = -1; break; }
     if (transaction[i].host) result = installFiles(&transaction[i]);
   }
@@ -979,7 +1013,7 @@ static int confirm(const char *action, char *name) {
 static int recording;
 
 static int install(char *name) {
-  if (installed(name) && !force) {
+  if (!profile && installed(name) && !force) {
     if (recording)
       return 0;
 
@@ -992,7 +1026,7 @@ static int install(char *name) {
 
   if (dry) return 0;
 
-  if (!confirm(cleanBuild ? "Clean build" : force ? "Retry" : "Install", name)) {
+  if (!confirm(profile ? "Build profile output" : cleanBuild ? "Clean build" : force ? "Retry" : "Install", name)) {
     puts(YELLOW "   Cancelled" RESET
       " Transaction cancelled.");
     return recording ? -1 : 0;
@@ -1142,6 +1176,8 @@ static void usage(void) {
     " Show full dependency rows and stream build output");
 
   puts("      --closure ID      List recorded runtime closure");
+  puts("      --system          Build and activate a system profile");
+  puts("      --build           Build a profile without activation");
   puts("      --switch [FILE]   Apply and record Lua configuration");
   puts("      --generations     List configuration generations");
   puts("      --rollback ID     Reapply a saved package list");
@@ -1283,6 +1319,8 @@ int main(int argc, char **argv) {
   char *rollback = NULL;
   char snapshot[256];
   static const struct option options[] = {
+    {"system", no_argument, NULL, 306},
+    {"build", no_argument, NULL, 307},
     {"generations", no_argument, NULL, 304},
     {"rollback", required_argument, NULL, 305},
     {"switch", no_argument, NULL, 303},
@@ -1323,6 +1361,14 @@ int main(int argc, char **argv) {
       options, NULL)) != -1) {
 
     switch (option) {
+      case 306:
+        profile = 1;
+        break;
+
+      case 307:
+        buildOnly = 1;
+        break;
+
       case 304:
         history = 1;
         break;
@@ -1381,6 +1427,39 @@ int main(int argc, char **argv) {
         break;
     }
   }
+
+  if (buildOnly && !profile)
+    goto invalid;
+
+  if (profile && (history || rollback)) {
+    if (operation || tools || refresh ||
+        force || cleanBuild || rebuild ||
+        buildOnly || optind != argc ||
+        (history && rollback))
+      goto invalid;
+
+    if (rollback && !dry &&
+        (geteuid() || lockDatabase() ||
+         fcntl(lockFd, F_SETFD, 0) < 0))
+      return 1;
+
+    execl(
+      "/usr/bin/python3",
+      "python3",
+      "-I",
+      HELPER "-system",
+      DB,
+      history ? "list" : dry ? "preview" : "activate",
+      rollback,
+      (char *)NULL
+    );
+
+    perror("system profile");
+    return 1;
+  }
+
+  if (profile)
+    rebuild = 1;
 
   if (history) {
     if (rebuild || rollback || operation || tools ||
@@ -1671,7 +1750,7 @@ int main(int argc, char **argv) {
   // Validate dependency trees before installation.
   if (count > 1) {
     for (int i = 0; i < count; ++i) {
-      if (!force && installed(targets[i]))
+      if (!profile && !force && installed(targets[i]))
         continue;
 
       transactionCount = visitingCount = 0;
@@ -1694,8 +1773,9 @@ int main(int argc, char **argv) {
   argv = targets;
 
 record:
+  if (profile && realized != argc) return 1;
   for (int i = 0; i < argc; ++i) {
-    if (!installed(argv[i])) {
+    if (!profile && !installed(argv[i])) {
       fprintf(stderr, RED "       Error" RESET
         " Generation incomplete. Missing %s\n", argv[i]);
       return 1;
@@ -1708,13 +1788,13 @@ record:
   char *cmd[MAX_TRANSACTION + 39] = {
     "python3",
     "-I",
-    HELPER "-profiles",
+    profile ? HELPER "-system" : HELPER "-profiles",
     DB,
-    "save"
+    profile ? (buildOnly ? "build" : "switch") : "save"
   };
 
   for (int i = 0; i < argc; ++i)
-    cmd[i + 5] = argv[i];
+    cmd[i + 5] = profile ? outputs[i] : argv[i];
 
   for (int i = 0; i < sessionCount; ++i)
     cmd[argc + 5 + i] = session[i];
