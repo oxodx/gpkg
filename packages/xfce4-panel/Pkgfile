@@ -1,6 +1,7 @@
 name=xfce4-panel
 version=4.20.8
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+sha256=("d69cb1f377953aeb1fb9bdbcef12c246bea66586e3f2868f3b758e0e8ce3d3fe")
 depends=(cairo exo garcon libwnck libxfce4windowing)
 
 build() {

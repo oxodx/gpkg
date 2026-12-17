@@ -1,6 +1,7 @@
 name=xfce4-session
 version=4.20.4
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+sha256=("805c373378d080754d69dd2f20db95cdc066c89a4f024a41435ca0d66571c402")
 depends=(libwnck libxfce4windowing libxfce4ui)
 
 build() {

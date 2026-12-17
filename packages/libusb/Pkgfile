@@ -1,6 +1,7 @@
 name=libusb
 version=1.0.30
 source=("https://github.com/$name/$name/releases/download/v$version/$name-$version.tar.bz2")
+sha256=("fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf")
 depends=(libxfce4ui)
 
 build() {

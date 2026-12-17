@@ -1,6 +1,7 @@
 name=xfconf
 version=4.20.0
 source=(https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2)
+sha256=("8bc43c60f1716b13cf35fc899e2a36ea9c6cdc3478a8f051220eef0f53567efd")
 depends=(libxfce4util)
 
 build() {

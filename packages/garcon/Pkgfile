@@ -1,6 +1,7 @@
 name=garcon
 version=4.20.0
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+sha256=("7fb8517c12309ca4ddf8b42c34bc0c315e38ea077b5442bfcc4509415feada8f")
 depends=(libxfce4ui)
 
 build() {

@@ -1,6 +1,7 @@
 name=upower
 version=1.91.5
 source=("https://gitlab.freedesktop.org/$name/$name/-/archive/v$version/$name-v$version.tar.bz2")
+sha256=("c465a1c7fc05d00ac2bc7321c19b9b7e479410d8392bd7eb3e714275729629fd")
 depends=(libgudev libusb)
 
 build() {

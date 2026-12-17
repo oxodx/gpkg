@@ -1,6 +1,7 @@
 name=exo
 version=4.20.0
 source=("https://archive.xfce.org/src/xfce/$name/4.20/$name-$version.tar.bz2")
+sha256=("4277f799245f1efde01cd917fd538ba6b12cf91c9f8a73fe2035fd5456ec078d")
 depends=(libxfce4util libxfce4ui)
 
 build() {
