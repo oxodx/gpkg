@@ -1,6 +1,7 @@
 name=libnotify
 version=0.8.9
 source="https://download.gnome.org/sources/libnotify/0.8/$name-$version.tar.xz"
+sha256=("c906bb084027ea512f94a60fbfc0cc8d4f17e4b4d525bed370d07a6d8714c923")
 depends=(gtk4)
 
 build() {
