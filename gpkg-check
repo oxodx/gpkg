@@ -95,7 +95,11 @@ def scan(names, mode):
                 source in ("arch", "node-lts")
                 and versions is None
             ):
+                versions = {}
                 versions = arch()
+
+            if source in ("arch", "node-lts") and not versions:
+                raise RuntimeError("Arch databases unavailable for this scan")
 
             item = candidate(
                 name,

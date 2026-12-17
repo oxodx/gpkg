@@ -11,15 +11,59 @@ import tarfile
 from pathlib import Path
 
 
-def get(url):
+def get(url, retries=1):
+    print(f"Fetching {url}", flush=True)
+
     return subprocess.check_output([
         "curl",
-        "-fsSL",
-        "--retry", "2",
-        "--max-time", "45",
+        "-qfsSL",
         "--proto", "=https",
-        url
+        "--connect-timeout", "8",
+        "--max-time", "45",
+        "--retry", str(retries),
+        "--globoff",
+        "--", url
     ])
+
+
+def database(repo):
+    mirrors = (
+        "geo.mirror.pkgbuild.com",
+        "mirror.rackspace.com/archlinux",
+    )
+
+    for host in mirrors:
+        url = f"https://{host}/{repo}/os/x86_64/{repo}.db"
+
+        try:
+            data = get(url, retries=0)
+
+            with tarfile.open(fileobj=io.BytesIO(data)) as db:
+                versions = {}
+
+                for entry in db:
+                    if entry.name.endswith("/desc"):
+                        name, version, _ = entry.name[:-5].rsplit("-", 2)
+                        versions[name] = version.split(":")[-1]
+
+                if versions:
+                    return versions
+
+                raise ValueError("Empty database")
+
+        except (
+            OSError,
+            EOFError,
+            ValueError,
+            tarfile.TarError,
+            subprocess.CalledProcessError
+        ) as exc:
+            print(
+                f"::warning::{repo} on {host}: {exc}",
+                flush=True
+            )
+
+    raise RuntimeError(f"All mirrors failed for {repo}")
 
 
 def numbers(version):
@@ -155,22 +199,6 @@ def arch():
     for repo in ["core", "extra"]:
         print(f"Fetching {repo} package database...")
 
-        data = get(
-            f"https://geo.mirror.pkgbuild.com/"
-            f"{repo}/os/x86_64/{repo}.db"
-        )
-
-        with tarfile.open(
-            fileobj=io.BytesIO(data),
-            mode="r:*"
-        ) as db:
-
-            for entry in db:
-                if entry.name.endswith("/desc"):
-                    name, version, _ = (
-                        entry.name[:-5].rsplit("-", 2)
-                    )
-
-                    versions[name] = version.split(":")[-1]
+        versions.update(database(repo))
 
     return versions
