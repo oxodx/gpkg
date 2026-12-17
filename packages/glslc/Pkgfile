@@ -1,23 +1,34 @@
 name=glslc
-version=2026.4
-source="https://github.com/google/shaderc/archive/v$version/shaderc-$version.tar.gz"
+version=2026.5
+source=(
+  "https://github.com/google/shaderc/archive/refs/tags/v$version.tar.gz"
+  "https://github.com/KhronosGroup/glslang/archive/d1af4663be4afac702c852479b233a93272165b9.tar.gz"
+  "https://github.com/KhronosGroup/SPIRV-Headers/archive/fb1379425b16e58dcbdda7be0f8604a7f5cdce78.tar.gz"
+  "https://github.com/KhronosGroup/SPIRV-Tools/archive/bae21b0eccf2959ae63addd37723403a30eb1070.tar.gz"
+)
+sha256=(
+  "3fc77a44b18ab866009575675fb0cfd0c2953677d78d78e99b787f898c8b0d4b"
+  "74806a9792383a064bff66be49fa205aaef241a13b4fb517ccb3a41b0a089413"
+  "392a1bdee677e72186fa1bebca50231bc66a3c266ea3288a8aec5f2ff61e0074"
+  "a8dc95612d2d8f75b3b5a71030043f3bfb72e5038c446d6ca49a997b50482521"
+)
 depends=()
+makedepends=()
 
 build() {
   cd "$SRC/shaderc-$version"
 
-  sed -i '/build-version/d' glslc/CMakeLists.txt
-  sed -i '/third_party/d' CMakeLists.txt
-  sed -i 's|SPIRV|glslang/&|' libshaderc_util/src/compiler.cc
-
-  echo "\"$version\"" > glslc/src/build-version.inc
+  ln -s "$SRC"/glslang-* third_party/glslang
+  ln -s "$SRC"/SPIRV-Headers-* third_party/spirv-headers
+  ln -s "$SRC"/SPIRV-Tools-* third_party/spirv-tools
 
   cmake -S . -B build -G Ninja \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_BUILD_TYPE=Release \
-    -DSHADERC_SKIP_TESTS=ON
+    -DSHADERC_SKIP_TESTS=ON \
+    -DSHADERC_SKIP_EXAMPLES=ON
 
-  ninja -C build -j$(nproc) glslc/glslc
+  ninja -C build -j"$(nproc)" glslc/glslc
 
   install -Dm755 build/glslc/glslc "$PKG/usr/bin/glslc"
 }
