@@ -1,6 +1,13 @@
 name=cargo-c
 version=0.10.28
-source=("https://github.com/lu-zero/$name/archive/v$version/$name-$version.tar.gz")
+source=(
+  "https://github.com/lu-zero/$name/archive/v$version/$name-$version.tar.gz"
+  "https://github.com/lu-zero/$name/releases/download/v$version/Cargo.lock"
+)
+sha256=(
+  "1069764333ff3ef36b8822be6a058d5241b4d12884ac003e7d66695a8a1238e9"
+  "7272f5fdbaa92f4e29750286b6c9f3fde299c306ab21734be879f3b82159c12e"
+)
 depends=()
 makedepends=(rustc)
 
@@ -11,11 +18,12 @@ build() {
   export LIBSSH2_SYS_USE_PKG_CONFIG=1
   export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
 
-  curl -fLO https://github.com/lu-zero/$name/releases/download/v$version/Cargo.lock
+  cp "$SRC/Cargo.lock" ./Cargo.lock
 
-  cargo build --release
+  cargo build --release --locked
 
-  install -vm755 target/release/cargo-{capi,cbuild,cinstall,ctest} "$USR/usr/bin/"
+  install -d "$PKG/usr/bin"
+  install -vm755 target/release/cargo-{capi,cbuild,cinstall,ctest} "$PKG/usr/bin/"
 
   unset LIB{SSH2,SQLITE3}_SYS_USE_PKG_CONFIG
 }
