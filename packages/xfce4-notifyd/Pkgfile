@@ -1,6 +1,7 @@
 name=xfce4-notifyd
 version=0.9.7
 source="https://archive.xfce.org/src/apps/$name/0.9/$name-$version.tar.bz2"
+sha256="170d18fd5f40cce823ffc7ae3d7e21644007c3f45808ab4835f0401d21b3516a"
 depends=()
 makedepends=(libnotify libxfce4ui)
 
