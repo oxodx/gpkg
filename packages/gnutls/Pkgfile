@@ -1,6 +1,7 @@
 name=gnutls
 version=3.8.14
 source="https://www.gnupg.org/ftp/gcrypt/$name/v3.8/$name-$version.tar.xz"
+sha256="7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a"
 depends=(nettle)
 
 build() {
