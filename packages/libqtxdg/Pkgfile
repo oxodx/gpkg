@@ -1,0 +1,21 @@
+name=libqtxdg
+version=4.4.0
+source=("https://github.com/lxqt/$name/releases/download/$version/$name-$version.tar.xz")
+sha256=("34d25949ae7b6275fb54da46187dd8ba41771600353405b15e53bdc90b9e287a")
+depends=()
+makedepends=(cmake lxqt-build-tools)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build || true
+  cd build
+
+  cmake -D CMAKE_INSTALL_PREFIX=/usr \
+      -D CMAKE_BUILD_TYPE=Release \
+      ..
+  
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
