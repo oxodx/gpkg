@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <sys/resource.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -1136,6 +1137,7 @@ static void usage(void) {
     " Show full dependency rows and stream build output");
 
   puts("      --closure ID      List recorded runtime closure");
+  puts("      --rebuild [FILE]  Apply Lua package configuration");
   puts("      --pin ID          Keep a store entry and its closure");
   puts("      --unpin ID        Remove a manual GC root");
   puts(YELLOW "  -h, --help            " RESET
@@ -1155,8 +1157,119 @@ static void usage(void) {
   puts("  gpkg -n firefox");
 }
 
+
+static int readConfig(const char *path, char **args) {
+  static char names[MAX_TRANSACTION][65];
+
+  int fd[2], status, n = 0;
+
+  if (pipe(fd)) {
+    perror("pipe");
+    return -1;
+  }
+
+  pid_t pid = fork();
+
+  if (pid == 0) {
+    close(fd[0]);
+
+    if (dup2(fd[1], STDOUT_FILENO) < 0)
+      _exit(1);
+
+    if (fd[1] != STDOUT_FILENO)
+      close(fd[1]);
+
+    struct rlimit mem = {
+      128UL << 20,
+      128UL << 20
+    };
+
+    if (setrlimit(RLIMIT_AS, &mem))
+      _exit(1);
+
+    alarm(5);
+
+    const char *bins[] = {
+      "/usr/bin/lua5.4",
+      "/usr/bin/lua5.3",
+      "/usr/bin/lua5.5",
+      "/usr/bin/lua",
+      NULL
+    };
+
+    for (int i = 0; bins[i]; ++i)
+      execl(
+        bins[i],
+        bins[i],
+        "-E",
+        HELPER "-config.lua",
+        path,
+        (char *)NULL
+      );
+
+    perror("Install Lua 5.3-5.5 in /usr/bin");
+    _exit(1);
+  }
+
+  close(fd[1]);
+
+  if (pid < 0) {
+    perror("fork");
+    close(fd[0]);
+    return -1;
+  }
+
+  FILE *in = fdopen(fd[0], "r");
+  int bad = !in;
+
+  if (in) {
+    char line[65];
+
+    while (fgets(line, sizeof line, in)) {
+      char *end = strchr(line, '\n');
+
+      if (!end || n == MAX_TRANSACTION) {
+        bad = 1;
+        break;
+      }
+
+      *end = 0;
+
+      if (!validName(line) || *line == '-') {
+        bad = 1;
+        break;
+      }
+
+      args[n] = strcpy(names[n], line);
+      ++n;
+    }
+
+    bad |= ferror(in);
+    fclose(in);
+  } else {
+    close(fd[0]);
+  }
+
+  pid_t result;
+
+  do {
+    result = waitpid(pid, &status, 0);
+  } while (result < 0 && errno == EINTR);
+
+  if (bad || result != pid ||
+      !WIFEXITED(status) || WEXITSTATUS(status)) {
+    fprintf(stderr, RED "       Error" RESET
+      " Lua configuration failed.\n");
+    return -1;
+  }
+
+  return n;
+}
+
 int main(int argc, char **argv) {
+  int rebuild = 0;
   static const struct option options[] = {
+    {"rebuild", no_argument, NULL, 303},
     {"closure", no_argument, NULL, 300},
     {"pin", no_argument, NULL, 301},
     {"unpin", no_argument, NULL, 302},
@@ -1193,6 +1306,10 @@ int main(int argc, char **argv) {
       options, NULL)) != -1) {
 
     switch (option) {
+      case 303:
+        rebuild = 1;
+        break;
+
       case 'S':
         refresh = 1;
         break;
@@ -1238,6 +1355,30 @@ int main(int argc, char **argv) {
         operation = option;
         break;
     }
+  }
+
+  if (rebuild) {
+    if (operation || tools || argc - optind > 1)
+      goto invalid;
+
+    static char *args[MAX_TRANSACTION + 1];
+
+    const char *file = argv[optind]
+      ? argv[optind]
+      : "/etc/gpkg/config.lua";
+
+    argc = readConfig(file, args);
+
+    if (argc < 0)
+      return 1;
+
+    if (!argc) {
+      puts("No packages declared.");
+      return 0;
+    }
+
+    argv = args;
+    optind = 0;
   }
 
   char *name = argv[optind];
