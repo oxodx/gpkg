@@ -161,6 +161,7 @@ if [[ -f $base/.overlay ]]; then
         if [[ -f $ca ]]; then
             cp -L "$ca" "$root/etc/ssl/ca.pem"
             export SSL_CERT_FILE=/etc/ssl/ca.pem CURL_CA_BUNDLE=/etc/ssl/ca.pem GIT_SSL_CAINFO=/etc/ssl/ca.pem
+            export CARGO_HTTP_CAINFO="$SSL_CERT_FILE"
             break
         fi
     done
