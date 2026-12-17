@@ -8,6 +8,23 @@ makedepends=(wayland-protocols)
 build() {
   cd "$SRC/gtk-$version"
 
+  # Prevent Sysprof from resolving GTK while GTK itself is building.
+  mkdir -p subprojects/packagefiles
+
+  cat > subprojects/packagefiles/sysprof-gtk.patch <<'PATCH'
+--- a/meson.build
++++ b/meson.build
+@@ -64,3 +64,5 @@
+                           required: need_glib and host_machine.system() != 'windows')
+-gtk_dep = dependency('gtk4', version: gtk_req_version, required: need_gtk)
++if need_gtk
++  gtk_dep = dependency('gtk4', version: gtk_req_version)
++endif
+ libsystemd_dep = dependency('libsystemd', required: false)
+PATCH
+
+  sed -i '/^\[wrap-git\]$/a diff_files = sysprof-gtk.patch' subprojects/sysprof.wrap
+
   mkdir build
   cd build
 
@@ -16,7 +33,7 @@ build() {
     -D broadway-backend=true \
     -D introspection=enabled \
     -D vulkan=enabled \
-    -D glib:sysprof=disabled \
+    -D sysprof:gtk=false \
     ..
 
   ninja -j$(nproc)
