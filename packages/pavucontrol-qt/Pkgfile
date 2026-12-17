@@ -1,0 +1,21 @@
+name=pavucontrol-qt
+version=2.4.0
+source=("https://github.com/lxqt/$name/releases/download/$version/$name-$version.tar.xz")
+sha256=("7f813d3029e9f1b66020cf3da143d07196dd8bce01a95bd754489287ca5b6380")
+depends=(pulseaudio)
+makedepends=(cmake liblxqt)
+
+build() {
+  cd "$SRC/$name-$version"
+
+  mkdir build || true
+  cd build
+
+  cmake -D CMAKE_BUILD_TYPE=Release \
+      -D CMAKE_INSTALL_PREFIX=/usr \
+      ..
+
+  make -j"$(nproc)"
+  
+  make DESTDIR="$PKG" install
+}
