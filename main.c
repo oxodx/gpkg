@@ -1232,6 +1232,9 @@ int main(int argc, char **argv) {
     if (operation != 's' && !validName(argv[i]))
       goto invalid;
 
+  // A standalone sync has no installation target to force.
+  if (refresh && !operation && !name) force = 0;
+
   if ((tools || force || cleanBuild) &&
       (!name || (operation && operation != 'u')))
     goto invalid;
