@@ -4,10 +4,8 @@ return {
     "modules/development.lua",
   },
 
-  environment = {
-    systemPackages = {
+  packages = {
       "hello",
       "curl",
     },
-  },
 }

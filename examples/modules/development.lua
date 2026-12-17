@@ -1,9 +1,7 @@
 return {
-  environment = {
-    systemPackages = {
+  packages = {
       "cmake",
       "ninja",
       "meson",
     },
-  },
 }

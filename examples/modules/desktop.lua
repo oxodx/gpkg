@@ -1,9 +1,7 @@
 return {
-  environment = {
-    systemPackages = {
+  packages = {
       "xfce4-panel",
       "xfce4-terminal",
       "xfce4-notifyd",
     },
-  },
 }
