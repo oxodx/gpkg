@@ -33,7 +33,10 @@ install: gpkg $(LUA)
 	install -Dm644 gpkg-gc.py $(DESTDIR)$(PREFIX)/libexec/gpkg-build-gc
 	install -Dm644 gpkg-config.lua $(DESTDIR)$(PREFIX)/libexec/gpkg-build-config.lua
 
+	install -Dm644 gpkg-profiles.py $(DESTDIR)$(PREFIX)/libexec/gpkg-build-profiles
+
 uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/libexec/gpkg-build-profiles
 	rm -f $(DESTDIR)$(PREFIX)/libexec/gpkg-build-lua
 	rm -f $(DESTDIR)$(PREFIX)/libexec/gpkg-build-config.lua
 	rm -f $(DESTDIR)$(PREFIX)/bin/gpkg

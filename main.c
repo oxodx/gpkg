@@ -586,7 +586,7 @@ static int removePackage(char *name) {
 }
 
 static int installed(char *name) {
-  char manifestPath[256];
+  char manifestPath[512];
   snprintf(manifestPath, sizeof(manifestPath), "%s/%s", DB, name);
   return access(manifestPath, F_OK) == 0;
 }
@@ -976,6 +976,8 @@ static int confirm(const char *action, char *name) {
     (answer[0] == 'y' || answer[0] == 'Y');
 }
 
+static int recording;
+
 static int install(char *name) {
   if (installed(name) && !force) {
     printf(GREEN "   Installed" RESET
@@ -990,7 +992,7 @@ static int install(char *name) {
   if (!confirm(cleanBuild ? "Clean build" : force ? "Retry" : "Install", name)) {
     puts(YELLOW "   Cancelled" RESET
       " Transaction cancelled.");
-    return 0;
+    return recording ? -1 : 0;
   }
 
   if (executePlan()) return -1;
@@ -1137,6 +1139,9 @@ static void usage(void) {
     " Show full dependency rows and stream build output");
 
   puts("      --closure ID      List recorded runtime closure");
+  puts("      --switch [FILE]   Apply and record Lua configuration");
+  puts("      --generations     List configuration generations");
+  puts("      --rollback ID     Reapply a saved package list");
   puts("      --rebuild [FILE]  Apply Lua package configuration");
   puts("      --pin ID          Keep a store entry and its closure");
   puts("      --unpin ID        Remove a manual GC root");
@@ -1258,8 +1263,13 @@ static int readConfig(const char *path, char **args) {
 }
 
 int main(int argc, char **argv) {
-  int rebuild = 0;
+  int rebuild = 0, history = 0;
+  char *rollback = NULL;
+  char snapshot[256];
   static const struct option options[] = {
+    {"generations", no_argument, NULL, 304},
+    {"rollback", required_argument, NULL, 305},
+    {"switch", no_argument, NULL, 303},
     {"rebuild", no_argument, NULL, 303},
     {"closure", no_argument, NULL, 300},
     {"pin", no_argument, NULL, 301},
@@ -1297,6 +1307,14 @@ int main(int argc, char **argv) {
       options, NULL)) != -1) {
 
     switch (option) {
+      case 304:
+        history = 1;
+        break;
+
+      case 305:
+        rollback = optarg;
+        break;
+
       case 303:
         rebuild = 1;
         break;
@@ -1348,7 +1366,44 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (history) {
+    if (rebuild || rollback || operation || tools ||
+        refresh || dry || force || cleanBuild || yes ||
+        verbose || debugBuild || optind != argc)
+      goto invalid;
+
+    execl(
+      "/usr/bin/python3",
+      "python3",
+      "-I",
+      HELPER "-profiles",
+      DB,
+      "list",
+      (char *)NULL
+    );
+
+    perror("profiles");
+    return 1;
+  }
+
+  if (rollback) {
+    if (rebuild || optind != argc || !*rollback ||
+        strlen(rollback) > 12 ||
+        strspn(rollback, "0123456789") != strlen(rollback))
+      goto invalid;
+
+    snprintf(
+      snapshot,
+      sizeof snapshot,
+      DB "/.generations/%s.lua",
+      rollback
+    );
+
+    rebuild = 1;
+  }
+
   if (rebuild) {
+    recording = 1;
     if (operation || tools || argc - optind > 1)
       goto invalid;
 
@@ -1358,14 +1413,21 @@ int main(int argc, char **argv) {
       ? argv[optind]
       : "/etc/gpkg/config.lua";
 
-    argc = readConfig(file, args);
+    argc = readConfig(rollback ? snapshot : file, args);
 
     if (argc < 0)
       return 1;
 
     if (!argc) {
-      puts("No packages declared.");
-      return 0;
+      if (dry) {
+        puts("No packages declared.");
+        return 0;
+      }
+
+      if (geteuid() || lockDatabase())
+        return 1;
+
+      goto record;
     }
 
     argv = args;
@@ -1605,7 +1667,40 @@ int main(int argc, char **argv) {
       return 1;
   }
 
-  return interrupted != 0;
+  if (!rebuild || dry || interrupted)
+    return interrupted != 0;
+
+  argc = count;
+  argv = targets;
+
+record:
+  for (int i = 0; i < argc; ++i) {
+    if (!installed(argv[i])) {
+      fprintf(stderr, RED "       Error" RESET
+        " Generation incomplete. Missing %s\n", argv[i]);
+      return 1;
+    }
+  }
+
+  if (interrupted || fcntl(lockFd, F_SETFD, 0) < 0)
+    return 1;
+
+  char *cmd[MAX_TRANSACTION + 6] = {
+    "python3",
+    "-I",
+    HELPER "-profiles",
+    DB,
+    "save"
+  };
+
+  for (int i = 0; i < argc; ++i)
+    cmd[i + 5] = argv[i];
+
+  fflush(stdout);
+
+  execv("/usr/bin/python3", cmd);
+  perror("profiles");
+  return 1;
 
 invalid:
   fprintf(stderr, RED "       Error" RESET
