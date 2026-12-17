@@ -11,6 +11,7 @@ build() {
     --prefix=/usr \
     --buildtype=release \
     -Ddatabase=gdbm \
+    -Dudevrulesdir=/usr/lib/udev/rules.d \
     -Dspeex=disabled \
     -Dbluez5=disabled \
     -Ddoxygen=false \
