@@ -1,7 +1,7 @@
 name=liblxqt
-version=2.4.0
+version=2.5.1
 source=("https://github.com/lxqt/$name/releases/download/$version/$name-$version.tar.xz")
-sha256="6627215644eb370723536274555743db52baed919db6ffc32ebc2bdf3cf8ee4a"
+sha256=("5afcd6093733434e8c91d4fea583fc3597f35f1b751eed750e5e31e1beed063d")
 depends=(qt6-base polkit-qt libqtxdg kwindowsystem)
 makedepends=(cmake lxqt-build-tools qt6-tools)
 
