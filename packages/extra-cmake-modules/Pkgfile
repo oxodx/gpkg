@@ -1,5 +1,5 @@
 name=extra-cmake-modules
-version=6.13.0
+version=6.33.0
 source="https://download.kde.org/stable/frameworks/6.13/$name-$version.tar.xz"
 sha256="7006017c00c817ff4c056995146d271791d1487a398d39ea6cac1cd59a8bf402"
 depends=()
