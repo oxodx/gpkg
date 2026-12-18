@@ -1,5 +1,5 @@
 name=qt6-base
-version=6.10.2
+version=6.12.1
 source="https://download.qt.io/archive/qt/6.10/$version/submodules/qtbase-everywhere-src-$version.tar.xz"
 sha256="aeb78d29291a2b5fd53cb55950f8f5065b4978c25fb1d77f627d695ab9adf21e"
 depends=(xcb-util-image xcb-util-renderutil xcb-util-cursor xcb-util-wm xcb-util-keysyms)
