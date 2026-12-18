@@ -1,5 +1,5 @@
 name=qt6-tools
-version=6.10.2
+version=6.12.1
 source="https://download.qt.io/archive/qt/6.10/$version/submodules/qttools-everywhere-src-$version.tar.xz"
 sha256="1e3d2c07c1fd76d2425c6eaeeaa62ffaff5f79210c4e1a5bc2a6a9db668d5b24"
 depends=(qt6-base)
