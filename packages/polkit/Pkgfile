@@ -1,5 +1,5 @@
 name=polkit
-version=127
+version=128
 source=("https://github.com/polkit-org/$name/archive/$version/$name-$version.tar.gz")
 sha256=("SKIP")
 depends=()
