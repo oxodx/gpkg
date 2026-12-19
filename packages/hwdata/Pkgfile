@@ -1,7 +1,7 @@
 name=hwdata
-version=0.412
+version=0.414
 source=("https://github.com/vcrhonek/$name/archive/v$version/$name-$version.tar.gz")
-sha256=("f0c64cd7e31d70a5fb3a52e53ab50a61e74c0421a6381eaa45114eec3bde5fe7")
+sha256=("553944a95d4ffedab13745a16a9fa552394f05b273b4a8318b11b0d456b23159")
 depends=()
 
 build() {
