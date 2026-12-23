@@ -1,6 +1,7 @@
 name=meson
-version=1.12.1
+version=1.13.1
 source="https://github.com/mesonbuild/$name/archive/refs/tags/$version.tar.gz"
+sha256=("2802b90493d30db0b390894c691694ef630e7aa7e7d2a0783cf361f080fc74bd")
 depends=(python ninja)
 makedepends=()
 
