@@ -1,6 +1,7 @@
 name=xfce4-terminal
-version=1.2.0
+version=1.2.1
 source="https://archive.xfce.org/src/apps/$name/1.2/$name-$version.tar.xz"
+sha256=("6bf71b63bab1b0c65171b28efce56934510323f46a1f1a806d1feebd1f2a6ece")
 depends=(libxfce4ui vte)
 
 build() {
