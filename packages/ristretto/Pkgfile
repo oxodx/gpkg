@@ -1,6 +1,7 @@
 name=ristretto
-version=0.14.0
+version=0.14.1
 source="https://archive.xfce.org/src/apps/$name/0.14/$name-$version.tar.xz"
+sha256=("37e53bebc323ad609fa0c95b3f4dcadd9d4e2cdc0f3de61eb49bab324c782cc0")
 depends=(libexif libxfce4ui)
 
 build() {
