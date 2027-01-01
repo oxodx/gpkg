@@ -1,13 +1,10 @@
 name=cargo-c
-version=0.10.28
+version=0.10.29
 source=(
   "https://github.com/lu-zero/$name/archive/v$version/$name-$version.tar.gz"
   "https://github.com/lu-zero/$name/releases/download/v$version/Cargo.lock"
 )
-sha256=(
-  "1069764333ff3ef36b8822be6a058d5241b4d12884ac003e7d66695a8a1238e9"
-  "7272f5fdbaa92f4e29750286b6c9f3fde299c306ab21734be879f3b82159c12e"
-)
+sha256=("019cae4c62cba9fee852b99f8147eda39d702690aa2dd7b1f4069691c3e6c207" "103d22fda7b8af1a25186d68fddc616cce5dfd26f93c8c9f575633e7ca777d30")
 depends=()
 makedepends=(rustc)
 
