@@ -1,6 +1,7 @@
 name=nodejs
-version=24.22.3
+version=24.24.0
 source="https://nodejs.org/dist/v$version/node-v$version.tar.xz"
+sha256=("8ee4652b61182ed3770d20d2d2e3ac9cdab571328ebd3f0289359ae2392fbbdd")
 depends=(libuv)
 
 build() {
